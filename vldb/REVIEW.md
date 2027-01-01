@@ -14,15 +14,15 @@ Consensus strengths:
 - The artifact is public.
 
 ### Fixed in this revision (text only)
-- **Dropped hedges and labels restored.** These had been lost when condensing from PAPER.md:
+- **Dropped hedges and labels restored.** These had been lost when condensing from the earlier Markdown manuscript:
   - exploratory and post hoc labels, and same-split notes
   - cross-session caveats
   - "nominally identical"
   - cost coefficients are not per-pass kernel times
 - **Approval-cut sentence corrected.** Its direction was reversed (§8.1).
 - **Setup corrected.** 3B QASPER used SDPA with 1,024-token chunks. The unsupported "64 GB" in Table 1 was removed.
-- **Qwen2.5-3B KV sizes corrected.** head_dim is 128, so 512 slots hold 18 MiB, not 9, and 8,448 slots hold 297 MiB, not 148.5. **PAPER.md lines 114 and 260 have the same error.**
-- **Recall lower bound rounded outward:** 53.03%, not 53.04%. The raw value is 0.530352. PAPER.md has the same value.
+- **Qwen2.5-3B KV sizes corrected.** head_dim is 128, so 512 slots hold 18 MiB, not 9, and 8,448 slots hold 297 MiB, not 148.5. The earlier Markdown manuscript (removed; see git history) had the same error.
+- **Recall lower bound rounded outward:** 53.03%, not 53.04%. The raw value is 0.530352. The earlier Markdown manuscript had the same value.
 - **Scope narrowed to a rectangular-cache executor.** The title now asks a question. A Scope paragraph says which lessons should carry over to paged engines with continuous batching.
 - **Host-overhead explanation for the CUDA reversal added.** It rests on numbers derived from the tables: per-pass time is nearly flat in width, and board power is about 104 W against 197 W.
 - **Timing repetitions per table stated.** Exact sign test added.

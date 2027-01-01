@@ -8,7 +8,7 @@ For a clean run, use the commands below with a new output suffix. Keep each mode
 
 Install PyTorch first and use `python -m pip install -r requirements-gpu.txt` for the extensions. The FP16 replications use the original runtime. The long-document extensions use Transformers SDPA, Accelerate, NVML and a separate environment with bitsandbytes. Download only the local model files listed in each environment JSON, using the repository name and immutable revision from that file. For the 7B run the [NF4 checkpoint](https://huggingface.co/unsloth/Qwen2.5-7B-Instruct-bnb-4bit/tree/bdd404162d94997f390efbfa660eb3f21cbbc81d) has model.safetensors SHA-256 `99b85155b7bb40344d8c3938c8ec1147b27028804bca5d2e5559cb8e6533747d`. The launcher verifies weights, records tokenizer and configuration hashes and requires one visible NVIDIA board. Use a quiet local machine.
 
-Run `python -m unittest discover` and `python reproduce.py` from the repository root to audit the committed measurements without inference. The latter reads the recorded outputs and recomputes reports in temporary copies. It checks the numeric CSVs with tolerance for small floating-point differences. `python reproduce.py mac` restricts the check to the original experiments. `python reproduce.py --regenerate` writes regenerated reports into the tracked CUDA directories. Run it only when regenerating those results deliberately. The Markdown paper is authored separately. Use `python device_figure.py` and `python render.py` for the new chart and the PDF.
+Run `python -m unittest discover` and `python reproduce.py` from the repository root to audit the committed measurements without inference. The latter reads the recorded outputs and recomputes reports in temporary copies. It checks the numeric CSVs with tolerance for small floating-point differences. `python reproduce.py mac` restricts the check to the original experiments. `python reproduce.py --regenerate` writes regenerated reports into the tracked CUDA directories. Run it only when regenerating those results deliberately. The paper is the LaTeX source in vldb/. Use `python device_figure.py` for the device chart.
 
 ### Additional CUDA controls
 
@@ -199,13 +199,11 @@ The comparison rejects mismatched row indices, input lengths or human labels.
 It checks the same devices indirectly through the run directories you pass.
 Inspect environment.json in both directories to verify hardware.
 
-## Render the manuscript
+## Build the paper
 
-Run `python -m pip install typst==0.15.2` in a separate Python 3.12
-environment, then run `python render.py` in the repository root. The
-renderer supports the Markdown subset used by PAPER.md. Review the PDF
-after editing tables, links or section headings. The numerical discussion
-is authored from the recorded reports and does not update automatically.
+Run `tectonic main.tex` (or pdflatex and bibtex) in vldb/. The numerical
+discussion is authored from the recorded reports and does not update
+automatically.
 
 For the chart, run `python timing_figure.py results/emotions-mac results/emotions-3b-mac`.
 The first and second arguments must contain the completed seven-shard runs
