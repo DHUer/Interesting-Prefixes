@@ -1,0 +1,83 @@
+# Interesting Prefixes
+## Optimizing semantic queries when LLM call costs depend on the schedule
+
+Experimental draft · December 2026 · [Replication checkpoint](CHECKPOINT.md) · [Original proposal](abstract.md)
+
+## Question and method
+
+Can a semantic query processor reduce inference work without changing which
+reviews pass two filters? A conjunction short-circuits after the first negative
+answer. Evaluating damage before delay can therefore save calls. Even when
+the calls stay fixed, the time between two questions about the same review
+determines whether its key/value tensors are still available.
+
+We evaluate 32 synthetic English reviews with templated descriptions, delivery
+times and damage labels. We use the first eight to calibrate each predicate
+and layout separately. We minimize classification errors over cuts between
+distinct Yes-minus-No logits and two constant classifiers, breaking ties by
+distance to zero. We test on the remaining 24 reviews, nine of which satisfy
+both predicates. Label patterns repeat every eight rows. This deliberately
+controlled workload provides little evidence of language generalization.
+
+The executor stores one exact token segment per entry, either the header and
+document (D) or the header and question (I). Each hit supplies the saved
+prefix tensors to Qwen2.5-0.5B-Instruct. For a request of length L with a
+resident prefix of length P, we charge L − P prefill tokens, otherwise L.
+The LRU budget counts retained prefix tokens between calls. Temporary
+tensors and suffixes are outside the budget. This omits partial trie matches.
+
+Each of 48 cells combines one of four budgets, two layouts, two orders
+(0 denotes delay and 1 damage), and three scheduling windows. A window of
+one completes a tuple before advancing. A window of 24 runs the first filter
+on the entire test set before processing survivors. Four is intermediate.
+Each forward pass handles one request. The planner minimizes calibration
+set disagreement with the true conjunction, then prefill tokens, retaining
+the first enumerated plan on ties.
+
+We run three shuffled passes after warmup on Apple M4 Max with MPS, FP16
+and eager attention. Timings include Python execution, inference and cache
+management with device synchronization at the boundaries. They exclude
+model loading, tokenization, calibration and planning. Every trial starts
+with an empty prefix cache. We check call counts, token accounting and
+returned row IDs against a replay of uncached decisions.
+
+## Results on the MacBook
+
+At a 512-token budget, scheduling four reviews at a time reduced prefill
+by **30.6%** and median execution time by **12.6%** relative to running
+damage first across all 24 reviews. Both plans made the same 37 calls and
+returned all nine positives with no false positives.
+
+| Retained tokens | Window 24 prefill | Window 4 prefill | Window 24 ms | Window 4 ms | Planner window |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 4,871 | 4,871 | 688.02 | 683.98 | 24 |
+| 512 | 4,871 | 3,382 | 672.85 | 588.32 | 4 |
+| 2,048 | 4,299 | 3,382 | 653.17 | 580.61 | 24 |
+| 8,192 | 3,382 | 3,382 | 577.78 | 580.55 | 24 |
+
+All rows use damage first and document first. At 512 tokens, changing
+predicate order alone from delay first to damage first in window 24
+reduced calls from 42 to 37 and prefill from 5,538 to 4,871. Moving to
+window four then saved 1,489 tokens through exact prefix hits. Window one
+also achieved 3,382 tokens and 586.67 ms. The data give no evidence that
+the planner beats a simple tuple-at-a-time schedule on this workload.
+
+At 2,048 tokens the planner made a costly choice. Eight calibration
+documents fit together, but 24 test documents did not. Replaying 100
+test row permutations with fixed decisions gave a window-24 range of
+3,496–4,871 tokens (median 4,297.5), versus 3,382 throughout for window
+four. A post hoc projection repeating calibration decisions across the
+actual test lengths picked window four, saving 917 tokens in the observed
+order. Testing this projection on new workloads remains necessary.
+
+Layout affected answers. After calibration the instruction-first plan
+returned eight true positives and 14 false positives. Without calibration
+the document-first conjunction returned nothing. We therefore restrict
+the timing comparison above to equivalent document-first answers. Three
+timings per cell describe this run only. These results establish neither
+a query-level accuracy guarantee nor a speedup against existing engines.
+
+[All timings and ranges](results/mac-full/summary.txt) ·
+[Plan decisions](results/mac-full/grid.json) ·
+[Projection](results/mac-full/horizon.json) ·
+[Permutation replay](results/mac-full/sensitivity.csv)

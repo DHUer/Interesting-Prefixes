@@ -1,0 +1,46 @@
+[
+  {
+    "budget": 0,
+    "original": 4871,
+    "projected_plan": [
+      "10",
+      "D",
+      24
+    ],
+    "predicted": 4740,
+    "measured_by_replay": 4871
+  },
+  {
+    "budget": 512,
+    "original": 3382,
+    "projected_plan": [
+      "10",
+      "D",
+      4
+    ],
+    "predicted": 3364,
+    "measured_by_replay": 3382
+  },
+  {
+    "budget": 2048,
+    "original": 4299,
+    "projected_plan": [
+      "10",
+      "D",
+      4
+    ],
+    "predicted": 3364,
+    "measured_by_replay": 3382
+  },
+  {
+    "budget": 8192,
+    "original": 3382,
+    "projected_plan": [
+      "10",
+      "D",
+      24
+    ],
+    "predicted": 3364,
+    "measured_by_replay": 3382
+  }
+]
