@@ -81,3 +81,5 @@ a query-level accuracy guarantee nor a speedup against existing engines.
 [Plan decisions](results/mac-full/grid.json) ·
 [Projection](results/mac-full/horizon.json) ·
 [Permutation replay](results/mac-full/sensitivity.csv)
+
+[Experimental paper and reuse-distance analysis](PAPER.md) · [Cache breakpoints](results/mac-full/distance.csv)

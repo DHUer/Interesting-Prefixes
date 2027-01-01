@@ -62,3 +62,5 @@ python compare.py results/mac-full results/rtx5080 > results/rtx5080/comparison.
 Expect 48 rows plus a header. A ratio above one means CUDA took less time.
 The script leaves the ratio blank when the trial records differ after removing
 elapsed time. Inspect scores.json and grid.json before interpreting these rows.
+
+The runner also writes distance.csv. Compare its breakpoints across devices only when predicate decisions match.
