@@ -1,0 +1,10 @@
+retain512 seconds 22.5847 board joules 4246.63 max allocated MiB 6087.4 changes vs retain512 0
+reuse32 seconds 11.8387 board joules 3049.99 max allocated MiB 6304.0 changes vs retain512 2
+fresh32 seconds 16.5384 board joules 5257.57 max allocated MiB 6207.4 changes vs retain512 2
+reuse128 seconds 9.1785 board joules 2976.44 max allocated MiB 7170.9 changes vs retain512 5
+fresh128 seconds 18.9556 board joules 6060.26 max allocated MiB 6819.9 changes vs retain512 5
+reuse32 / fresh32 0.7158 [0.6958 0.7357] changes 0
+reuse128 / fresh128 0.4842 [0.47   0.4971] changes 0
+reuse128 / reuse32 0.7753 [0.7623 0.7951] changes 3
+reuse128 / retain512 0.4064 [0.3938 0.4219] changes 5
+fresh128 / fresh32 1.1462 [1.1202 1.182 ] changes 3

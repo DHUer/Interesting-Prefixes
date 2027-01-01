@@ -1,4 +1,35 @@
-# Restart Interesting-Prefixes on the RTX 5080
+# Replicating Interesting-Prefixes
+
+## Recorded RTX 5080 runs
+
+The new results use native Windows 11, Python 3.12.4, CUDA 12.8 in PyTorch 2.11.0+cu128, driver 595.95 and NumPy 2.5.2. The RTX 5080 drove a display. Only one inference benchmark ran at a time. Treat the timings as observations on this workstation with a Python executor. See [GPU and host](results/rtx5080/gpu.txt), [package versions](results/rtx5080/packages.txt) and the environment JSON in each directory. The base commit identifies the starting Mac implementation. The updated scripts and the hashes in the measurements specify the replication.
+
+For a clean run, use the commands below with a new output suffix. Keep each model and raw dataset outside Git. The original instructions use Bash syntax. On Windows use Python in UTF-8 mode, set the same environment variables in PowerShell and run each Python command individually. For example, `$env:PYTHONUTF8="1"` and `$env:QASPER="../qasper-train-dev-v0.3.tgz"`. Python writes platform-specific line endings. Check out the tracked source files with LF as specified by .gitattributes.
+
+Install PyTorch first and use `python -m pip install -r requirements-gpu.txt` for the extensions. The FP16 replications use the original runtime. The long-document extensions use Transformers SDPA, Accelerate, NVML and a separate environment with bitsandbytes. Download only the local model files listed in each environment JSON, using the repository name and immutable revision from that file. For the 7B run the [NF4 checkpoint](https://huggingface.co/unsloth/Qwen2.5-7B-Instruct-bnb-4bit/tree/bdd404162d94997f390efbfa660eb3f21cbbc81d) has model.safetensors SHA-256 `99b85155b7bb40344d8c3938c8ec1147b27028804bca5d2e5559cb8e6533747d`. The launcher verifies weights, records tokenizer and configuration hashes and requires one visible NVIDIA board. Use a quiet local machine.
+
+Run `python -m unittest discover` and `python reproduce.py` from the repository root to audit the committed measurements without inference. The latter reads the recorded outputs and recomputes reports in temporary copies. It checks the numeric CSVs with tolerance for small floating-point differences. `python reproduce.py mac` restricts the check to the original experiments. `python reproduce.py --regenerate` writes regenerated reports into the tracked CUDA directories. Run it only when regenerating those results deliberately. The Markdown paper is authored separately. Use `python device_figure.py` and `python render.py` for the new chart and the PDF.
+
+### Additional CUDA controls
+
+[Device comparison](results/rtx5080/devices.txt) · [Seven shards at 3B](results/emotions-3b-rtx5080/heldout.txt) · [Full-paper trials](results/document-7b-rtx5080/report.txt)
+
+Complete the GoEmotions score chunks, pilot and held-out runs below for both sizes first. Use `GOEMOTIONS` as below. The capacity comparison keeps the development thresholds and changes the budgets and batch widths. The single-document experiment uses two human-annotated questions over each entire eligible QASPER development paper. Download [QASPER v0.3](https://qasper-dataset.s3.us-west-2.amazonaws.com/qasper-train-dev-v0.3.tgz) and set `QASPER` to the local archive. The script checks its digest and writes numeric outcomes and question IDs only.
+
+Set `Q05`, `Q3` and `Q7` to the matching local snapshots. Use fresh result directories when rerunning. The last three commands use the SDPA environment.
+
+```bash
+python device_report.py
+SCORES=results/emotions-rtx5080 python capacity.py --device cuda --out results/capacity-rtx5080 --local "$Q05"
+SCORES=results/emotions-3b-rtx5080 python capacity.py --large --device cuda --out results/capacity-3b-rtx5080 --local "$Q3"
+python capacity_report.py results/capacity-rtx5080 results/emotions-rtx5080
+python capacity_report.py results/capacity-3b-rtx5080 results/emotions-3b-rtx5080
+python document.py 3b "$Q3" results/document-3b-rtx5080
+python document.py 7b "$Q7" results/document-7b-rtx5080
+python document_report.py results/document-3b-rtx5080 results/document-7b-rtx5080
+```
+
+The NVML energy delta covers the whole board. It includes other activity and excludes CPU and host memory. Peak bytes count tensors allocated through PyTorch. One timing entry is one paper or one 128-row shard. The CPU checks reconstruct decisions and compare all three passes.
 
 The reference run lives in [results/mac-full](results/mac-full). Keep it unchanged.
 This is an inference checkpoint. No model was trained. The scripts recreate the
@@ -8,12 +39,12 @@ Its model.safetensors SHA-256 was
 `fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe`.
 Weights and virtual environments are excluded from Git.
 
-## Second data point
+## Replicate the original protocols
 
-Run in Linux or WSL2 with Bash, a recent NVIDIA driver and Python 3.12.
+The shell examples assume Bash on Linux or WSL2, a recent NVIDIA driver and Python 3.12.
 Use a CUDA build of PyTorch supporting Blackwell (sm_120). The following uses
 the CUDA 12.8 wheel index. The Mac used PyTorch 2.16.0 and NumPy 2.6.0.
-Record any version differences when comparing results. CUDA has not been tested here.
+Record any version differences when comparing results. Use the recorded environments above for the tested versions.
 
 ```bash
 git clone https://github.com/DHUer/Interesting-Prefixes.git

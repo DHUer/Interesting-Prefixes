@@ -1,7 +1,15 @@
 # Interesting Prefixes
 ## Optimizing semantic queries when LLM call costs depend on the schedule
 
-[Paper PDF](PAPER.pdf) · [Manuscript](PAPER.md) · [Replication checkpoint](CHECKPOINT.md) · [Original proposal](abstract.md)
+[Paper PDF](PAPER.pdf) · [Manuscript](PAPER.md) · [Replication checkpoint](CHECKPOINT.md) · [Abstract](abstract.md) · [Original proposal](PROPOSAL.md)
+
+## RTX 5080 measurements
+
+On 896 comments, sorted prefix retention at 512 slots was slower than sorted uncached batches of 32 on every shard for both models. At a [matched width of 128](results/capacity-3b-rtx5080/report.txt), caching reduced time by 22.9% on 0.5B and 51.6% on 3B. Within each matched pair, the same predicate calls returned the same final rows. On eleven complete QASPER papers, reusing a document across two questions reduced time relative to a duplicated batch by 44.5% on 3B and 43.5% on quantized 7B. Threshold fitting also mattered. On 0.5B, the Mac and CUDA frozen runs differed on 114 of 1,024 comments with native cuts and four with fixed Mac cuts.
+
+[Device analysis](results/rtx5080/devices.txt) · [3B comparison](results/emotions-3b-rtx5080/comparison.txt) · [Single-document trials](results/document-7b-rtx5080/report.txt)
+
+## M4 Max reference results
 
 ## When should a query start caching?
 

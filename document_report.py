@@ -20,7 +20,6 @@ def report(root):
     truth = np.array([any(d["truth"]) for d in data])
     print(root.name, "tokens", min(length), np.median(length), max(length), "positives", sum(truth))
     times, outputs = {}, {}
-    totals = []
     for plan in PLANS:
         per_doc, pred, energy, peak, tokens, calls = [], [], [], [], [], []
         for d in data:

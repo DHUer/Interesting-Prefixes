@@ -1,0 +1,10 @@
+fixed totals [78.222982  20.0079207 40.1893056] selected 20.007920699996248 oracle 20.007920699996248
+ratio 1.0 interval [1. 1.]
+calibration 13.298907000002146 break-even repetitions none
+selected disagreements 48
+3 15 repack repack [9.0452 2.0049 2.9408] 143
+3 45 repack repack [10.103   2.7164  5.0579] 413
+3 75 repack repack [10.2987  3.3988  6.5832] 649
+5 15 repack repack [14.5767  2.5627  4.6043] 143
+5 45 repack repack [16.8178  4.0065  9.0482] 413
+5 75 repack repack [17.3816  5.3187 11.9549] 649
