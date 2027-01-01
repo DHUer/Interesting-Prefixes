@@ -37,5 +37,4 @@ Consensus strengths:
 6. Optional: a parametric workload sweep over prefix and suffix length, predicate count and selectivity.
 
 ### Open author decisions
-- Confirm the inferred affiliations of S. Dai (Michigan State) and S. Du (University of Amsterdam).
 - Add acknowledgments and any disclosure of AI assistance required by ACM/VLDB policy (TODO in main.tex).
