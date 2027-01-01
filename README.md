@@ -1,9 +1,17 @@
 # Interesting Prefixes
 ## Optimizing semantic queries when LLM call costs depend on the schedule
 
-Experimental draft · December 2026 · [Replication checkpoint](CHECKPOINT.md) · [Original proposal](abstract.md)
+[Paper PDF](PAPER.pdf) · [Manuscript](PAPER.md) · [Replication checkpoint](CHECKPOINT.md) · [Original proposal](abstract.md)
+
+## When can a query change its prompts?
+
+On the smaller model, one combined prompt changed 104 of 896 test outputs. Sending uncertain rows back to the six predicates cut that to 13 changes and reduced time by 18.9% relative to running all six with short-circuiting. The independent [fixed-shape audit](results/audit-mac/summary.txt) passed its [predeclared criteria](ROUTING_PROTOCOL.md). Its risk bounds apply to a different, fixed-shape protocol from the [timed query](results/emotions-mac/routing.txt).
 
 ## Why minimizing prefill is insufficient
+
+![Query time by schedule and model](results/emotions-3b-mac/timing.svg)
+
+The grouping rule beat the other three schedules on all seven shards for both tested models. On Qwen2.5-3B, sorted packing took 51.62 seconds versus 57.62 with groups of up to eight. Those schedules disagreed on two outputs. See the [matched comparison](results/emotions-3b-mac/comparison.txt).
 
 On six semantic predicates over GoEmotions, caching four comments at a time was slower than recomputing with batches of 32. Filling a 512-slot prefix cache in decreasing length order reversed the result. Across seven additional shards, the capacity rule took 14.25 seconds versus 16.85 for sorted cached groups of up to eight. The policies disagreed on one of 896 rows.
 

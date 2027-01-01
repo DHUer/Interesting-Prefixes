@@ -1,10 +1,18 @@
-# Interesting Prefixes · How much cache does a semantic filter need?
+# Interesting Prefixes · When does less prefill make a semantic query slower?
 
 ## Abstract
 
-A semantic query can ask multiple questions about the same document. With a bounded prefix cache, the work saved by the second question depends on which other documents the executor has processed since the first. We measure this effect in 144 executions of a two-filter query on an Apple M4 Max. At a 512-token cache budget, processing four reviews at a time instead of 24 reduces prefill by 30.6% and median query latency by 12.6% with the same 37 calls and nine output rows. A planner calibrated on eight reviews misses this opportunity at a larger budget. Reuse distance explains the failure. Yet a second experiment with six predicates on GoEmotions shows that complete reuse can still lose to uncached execution. We prove a minimum-group scheduling rule for rectangular prefix caches. On 896 comments it cuts total query time by 15.4% relative to sorted cached groups of up to eight, despite processing slightly more padded tokens. Across these rows the two schedules disagree on one output.
+An optimizer that prices a semantic query by the number of input tokens can prefer an execution that takes longer. We identify two reasons. Reusing a document prefix can force smaller batches, and combining predicates can change which rows qualify. We derive the budget for exact reuse under segment LRU and prove a minimum-group rule for rectangular prefix caches. On 896 GoEmotions comments, the rule reduces time by 15.4% and 10.4% relative to sorted groups of up to eight for Qwen2.5 models of 0.5B and 3B parameters respectively. It processes slightly more padded tokens in both cases. The schedules disagree on one and two outputs respectively. With a single combined prompt the smaller model runs faster but changes 104 outputs. Rechecking uncertain comments reduces this to 13 while saving 18.9% of the six-predicate runtime. On a separate fixed-shape sample we bound disagreement at 1.85% while simultaneously lower-bounding human-label precision and recall. The bounds apply to that audit protocol. We report runtime stability separately.
 
-## 1. A physical property of the schedule
+## 1. Which work is the optimizer allowed to change?
+
+A query that asks whether a review reports both a late delivery and a damaged item has several implementations. We can change which predicate runs first, how many reviews run together, or the prompt itself. Only some transformations preserve the meaning of an existing model call. We use the distinction to separate a scheduling problem from a statistical one.
+
+**Preserve individual prompts.** Assume a stable answer for each document and predicate. Short-circuit execution changes how many calls are needed. Scheduling determines the distance between calls and the number of padded slots they occupy. We derive the cache requirement from the first quantity and an optimal initial grouping rule from the second. Because floating-point execution can violate the stability assumption, we log individual decisions and compare final row sets.
+
+**Allow approximate rewrites.** One combined prompt can avoid most calls. It also changes the classifier. We examine the resulting quality tradeoff using a human-labeled disjunction, then audit a policy that sends uncertain rows back to the original query. A system that must reproduce every original answer cannot rely on a population-level error bound alone.
+
+### Reuse distance for a conjunction
 
 Consider a conjunction of two semantic predicates. With N documents and s survivors of the first predicate, short-circuit execution makes N + s calls. A cost model counting only calls is indifferent between evaluating the first predicate on the entire input and evaluating it on consecutive windows of four documents. Under document-first prompting, each survivor can reuse an exact prefix. The window determines how long the cache must retain it.
 
@@ -28,9 +36,9 @@ At B = 2,048 the calibration relation fits in cache. The planner breaks a tie in
 
 The [breakpoint analysis](results/mac-full/distance.csv) also exposes an admission effect. At B = 113, window four saves 113 tokens. At B = 114 it saves zero. The executor bypasses oversized prefixes, so admitting more documents can evict a previously reusable prefix. We simulate those small budgets directly. Above the maximum prefix length we check LRU replay on both sides of each predicted breakpoint.
 
-## 4. Limitations and next test
+## 4. What the pilot cannot establish
 
-A simple window of one already captures all available reuse at 512 tokens. Demonstrating an optimizer advantage will require workloads where batching or competing prefixes make this schedule costly. The templated labels repeat every eight rows, and changing layout changes predictions. The experiment cannot establish cascade guarantees or general semantic accuracy. The [RTX 5080 run](CHECKPOINT.md) should first compare equivalent work across devices, followed by real batched inference on independent documents.
+A simple window of one already captures all available reuse at 512 tokens. Demonstrating an optimizer advantage will require workloads where batching or competing prefixes make this schedule costly. The templated labels repeat every eight rows, and changing layout changes predictions. The experiment cannot establish cascade guarantees or general semantic accuracy. We therefore introduce a second workload with human annotations and a real batched executor.
 
 ## 5. A schedule that minimizes both prefill and initial batches
 
@@ -90,8 +98,79 @@ An initial FP16/MPS run produced nonfinite margins under left padding. We exclud
 
 Against unpadded inputs the corrected margins differ by at most 0.03125 on those 192 probes. On the seven timed shards, all three baseline differences from frozen outputs are false positives on two distinct rows. Their approval margins move from 0.96875 to 0.984375 or 1.0 at a threshold of 0.984375. The sorted policy makes 4,006 calls versus 4,000 or 4,001 for the alternatives. These executions differ slightly in work. A production system requiring identical answers should explicitly test score stability around its decision boundaries.
 
-## 6. Implications and scope
+### Does the grouping result transfer to a larger model?
 
-For a short-circuit query, the useful optimization target is the number and shape of model executions at a given level of reuse. The sufficient condition for full reuse gives the optimizer a region of schedules to search. The grouping theorem then picks a minimum number of initial groups within the rectangular model. It says nothing about variable-length kernels, trie caches, scheduling across users or optimal hardware occupancy. The evidence comes from one small model, two tasks and a single unified-memory machine. A discrete GPU replication must recheck both rankings and decision stability. Formal cascade guarantees and comparisons with serving engines remain open.
+We replace the 0.5B model with Qwen2.5-3B-Instruct on the same M4 Max, preserving the sampled comments, labels, prefix lengths, seven shards, FP16 precision and schedule search. We check that sampled row indices, human labels and prefix lengths match. We recalibrate on the same development comments. Both models select the same order. The 3B model obtains 70.46% frozen test F1 and executes 4,044 calls instead of 4,550 on 1,024 rows. Its predicted disjunction accepts 430 rows, so short-circuiting saves more work.
+
+| Policy | 0.5B seconds | 3B seconds | 3B calls | 3B forward passes | 3B changes vs. frozen |
+|---|---:|---:|---:|---:|---:|
+| Sorted, uncached 32 | 20.84 | 96.31 | 3,573 | 168 | 2 |
+| Sorted, cached up to eight | 16.85 | 57.62 | 3,568 | 678 | 1 |
+| Cached, fill in input order | 16.97 | 59.91 | 3,559 | 602 | 3 |
+| Cached, sorted to capacity | 14.25 | 51.62 | 3,568 | 468 | 1 |
+
+![Relative time to run the queries on each model](results/emotions-3b-mac/timing.svg)
+
+On the larger model the sorted capacity policy again wins on all seven shards. It reduces total time by 46.4% against sorted uncached and 10.4% against sorted-eight. The latter pair uses identical call counts and 79,046 unpadded tokens each, yet differs on two final decisions. The caching advantage over recomputation grows while the advantage over another cached schedule shrinks. The workloads differ across models, so this comparison cannot isolate the effect of parameter count. The same 512 slots also represent different physical memory budgets (6 MiB at 24 layers versus 9 MiB at 36 layers, both with two 64-dimensional KV heads in FP16).
+
+## 6. When is it worth preserving six separate predicates?
+
+A user who needs only the final Boolean answer could ask all six questions in one prompt. We test this alternative directly. We append a yes/no question asking whether the comment expresses any of the six named emotions. We choose a threshold on development F1 for the disjunction. On the 896 timing rows the single prompt takes 4.50 seconds in an exploratory run. It changes 104 decisions relative to the six-predicate frozen outputs, gaining six true positives but adding 48 false positives. F1 moves from 60.78 to 57.42. A paired percentile bootstrap of 10,000 row resamples gives a difference of −3.36 points (95% interval −6.62 to +0.05). The interval assumes exchangeable comments. We do not infer a clear population F1 loss. The disagreement itself matters when an application promises to preserve existing predicate semantics.
+
+### A selective rewrite
+
+We use the fused margin as a routing score. If its distance from the fused development threshold of −0.453125 is strictly below 1.0, we reevaluate that comment with the six separate predicates. Otherwise we return the fused decision. The width was chosen after inspecting development scores. We had already inspected test results for the two endpoints. We therefore froze a [protocol](ROUTING_PROTOCOL.md) before scoring a fresh audit sample. This is an internal prospective check of a single rule.
+
+We use the GoEmotions training file only as an additional evaluation population. We draw 2,048 comments uniformly with replacement from its 43,410 rows, using seed 20270101. The model sees no training updates. Every prompt uses a fixed width of 128 positions and a batch size of 32. We score all seven questions to observe both potential decisions. The 54 repeated draws and a reversed first batch produce identical margins. These diagnostics support, but cannot prove, the assumption that the fixed-shape scoring function acts deterministically on each row.
+
+| Policy | True positives | False positives | False negatives | Reference disagreements |
+|---|---:|---:|---:|---:|
+| Six predicates | 400 | 238 | 304 | 0 |
+| Single prompt | 434 | 349 | 270 | 293 |
+| Selective rewrite | 402 | 243 | 302 | 25 |
+
+The selective rule routes 988 comments (48.2%) to the separate predicates. Its observed human precision is 62.33%, recall is 57.10% and disagreement with the model reference is 1.22%. Precision and recall refer to human annotations throughout. Agreement with an imperfect reference is a separate objective.
+
+### A simultaneous audit of the final query
+
+For each of three failure probabilities, we invert the binomial CDF to obtain an exact one-sided upper confidence limit at tail probability 0.05/3. The error counts are false positives among selected rows (243/645), false negatives among labeled positives (302/704), and disagreements among all draws (25/2,048). Conditional on their respective denominators, these counts are binomial under independent sampling from the fixed corpus and a fixed rowwise decision rule. Taking one minus the first two bounds gives lower limits for precision and recall. The union bound gives simultaneous coverage of at least 95% without requiring independence between metrics.
+
+The [audit](results/audit-mac/summary.txt) gives lower limits of **58.13% precision** and **53.04% recall** and an upper limit of **1.85% disagreement**. These satisfy the predeclared targets of 50%, 50% and 5% respectively. The targets are modest, and the inference applies only to this corpus and scoring procedure. Applying the same limits after choosing among several candidate widths on these draws would invalidate the argument.
+
+[SUPG](https://arxiv.org/abs/2004.00827) uses proxies for approximate selection with quality guarantees. Here the probability statement evaluates the final disjunction directly. The procedure spends labels on an independent audit. It does not allocate a risk budget across every stage or establish validity for future workloads.
+
+### Timed routing on the original test shards
+
+The audit above scores every potential branch at the same shape. A real executor must batch a variable number of uncertain comments. We therefore repeat the seven-shard test with a shared implementation of all three paths. We shuffle the methods over three passes per shard after warmup, log every branch and verify the short-circuit decisions from the recorded margins. The table sums the seven within-shard median times. It compares only runs in this timing session. In particular, the six-predicate total differs from the earlier single-pass result.
+
+| Policy | Seconds | Forward passes | Padded tokens | Disagreements | Human F1 (%) |
+|---|---:|---:|---:|---:|---:|
+| Six predicates | 12.35 | 463 | 85,559 | 0 | 60.78 |
+| Selective rewrite | 10.01 | 233 | 101,480 | 13 | 60.17 |
+| Single prompt | 4.59 | 28 | 65,376 | 104 | 57.42 |
+
+The selective rewrite sends 376 of 896 rows to the separate predicates. It reduces time by 18.9% despite processing 18.6% more padded tokens. The additional fused prompt costs work on every row. It also removes enough small predicate batches to nearly halve the number of forward passes. Across these implementations the quickest method is the single prompt, which changes 11.6% of reference outputs. The middle policy is useful only when this degree of change is too costly and some disagreement is acceptable. Its observed 1.45% disagreement here is descriptive. Variable batch shapes do not inherit the fixed-shape audit bounds.
+
+## 7. Implications and scope
+
+For a short-circuit query, the useful optimization target is the number and shape of model executions at a given level of reuse. The sufficient condition for full reuse gives the optimizer a region of schedules to search. The grouping theorem then picks a minimum number of initial groups within the rectangular model. It says nothing about variable-length kernels, trie caches, scheduling across users or optimal hardware occupancy. The evidence comes from two sizes of one model family, two tasks and a single unified-memory machine. Only the smaller model was used in the routing audit. A discrete GPU replication must recheck both rankings and decision stability. The fixed-shape audit leaves open the problem of transferring a quality guarantee to dynamic batching. [DeepSpeed-FastGen](https://arxiv.org/abs/2401.08671) combines prompt and generation work dynamically, and [PagedAttention](https://arxiv.org/abs/2309.06180) enables flexible sharing of KV pages. Evaluating the plan inside a serving engine with these capabilities remains future work.
 
 [Replay](results/emotions-mac/packing.csv) · [Timing ranges](results/emotions-mac/batch.txt) · [Seven-shard report](results/emotions-mac/heldout.txt) · [Padding diagnostic](results/emotions-mac/padding.json) · [Replication instructions](CHECKPOINT.md)
+
+## References
+
+Dorottya Demszky et al. (2020). [GoEmotions: A Dataset of Fine-Grained Emotions](https://arxiv.org/abs/2005.00547).
+
+Connor Holmes et al. (2024). [DeepSpeed-FastGen: High-throughput Text Generation for LLMs via MII and DeepSpeed-Inference](https://arxiv.org/abs/2401.08671).
+
+Daniel Kang et al. (2020). [Approximate Selection with Guarantees using Proxies](https://arxiv.org/abs/2004.00827).
+
+Woosuk Kwon et al. (2023). [Efficient Memory Management for Large Language Model Serving with PagedAttention](https://arxiv.org/abs/2309.06180).
+
+Shu Liu et al. (2024). [Optimizing LLM Queries in Relational Data Analytics Workloads](https://arxiv.org/abs/2403.05821).
+
+Liana Patel et al. (2024). [Semantic Operators: A Declarative Model for Rich, AI-based Data Processing](https://arxiv.org/abs/2407.11418).
+
+Qwen Team (2024). [Qwen2.5 Technical Report](https://arxiv.org/abs/2412.15115).
+
+C. J. Clopper and E. S. Pearson (1934). [The use of confidence or fiducial limits illustrated in the case of the binomial](https://doi.org/10.1093/biomet/26.4.404). Biometrika 26, 404–413.

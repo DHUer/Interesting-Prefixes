@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="340" viewBox="0 0 840 340">
+<title>Relative query time across seven GoEmotions shards</title>
+<rect width="840" height="340" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#15354b" font-size="16">
+<text x="12" y="25" font-size="22" text-anchor="start">Time relative to sorted uncached execution</text>
+<text x="12" y="52" font-size="15" text-anchor="start">896 comments  ·  Elapsed times summed over seven paired shards</text>
+<path d="M235 95V305" stroke="#c8d2d7"/>
+<text x="235" y="326" font-size="14" text-anchor="middle">0%</text>
+<path d="M348.0 95V305" stroke="#c8d2d7"/>
+<text x="348.0" y="326" font-size="14" text-anchor="middle">50%</text>
+<path d="M461 95V305" stroke="#c8d2d7"/>
+<text x="461" y="326" font-size="14" text-anchor="middle">100%</text>
+<path d="M540 95V305" stroke="#c8d2d7"/>
+<text x="540" y="326" font-size="14" text-anchor="middle">0%</text>
+<path d="M653.0 95V305" stroke="#c8d2d7"/>
+<text x="653.0" y="326" font-size="14" text-anchor="middle">50%</text>
+<path d="M766 95V305" stroke="#c8d2d7"/>
+<text x="766" y="326" font-size="14" text-anchor="middle">100%</text>
+<text x="235" y="84" font-size="17" text-anchor="start">Qwen2.5-0.5B</text>
+<text x="12" y="125" font-size="16" text-anchor="start">Uncached, sorted 32</text>
+<rect x="235" y="106" width="226.0" height="26" rx="2" fill="#61778c"/>
+<text x="467.0" y="125" font-size="14" text-anchor="start">100.0%</text>
+<text x="12" y="176" font-size="16" text-anchor="start">Cached, up to eight</text>
+<rect x="235" y="157" width="182.7057362456951" height="26" rx="2" fill="#61778c"/>
+<text x="423.7057362456951" y="176" font-size="14" text-anchor="start">80.8%</text>
+<text x="12" y="227" font-size="16" text-anchor="start">Cached, input order</text>
+<rect x="235" y="208" width="183.9798728916275" height="26" rx="2" fill="#61778c"/>
+<text x="424.9798728916275" y="227" font-size="14" text-anchor="start">81.4%</text>
+<text x="12" y="278" font-size="16" text-anchor="start">Cached, sorted to capacity</text>
+<rect x="235" y="259" width="154.53261916073563" height="26" rx="2" fill="#00796b"/>
+<text x="395.53261916073563" y="278" font-size="14" text-anchor="start">68.4%</text>
+<text x="540" y="84" font-size="17" text-anchor="start">Qwen2.5-3B</text>
+<rect x="540" y="106" width="226.0" height="26" rx="2" fill="#61778c"/>
+<text x="772.0" y="125" font-size="14" text-anchor="start">100.0%</text>
+<rect x="540" y="157" width="135.20209171960002" height="26" rx="2" fill="#61778c"/>
+<text x="681.2020917196" y="176" font-size="14" text-anchor="start">59.8%</text>
+<rect x="540" y="208" width="140.5809509787043" height="26" rx="2" fill="#61778c"/>
+<text x="686.5809509787043" y="227" font-size="14" text-anchor="start">62.2%</text>
+<rect x="540" y="259" width="121.1235257621052" height="26" rx="2" fill="#00796b"/>
+<text x="667.1235257621051" y="278" font-size="14" text-anchor="start">53.6%</text>
+</g></svg>

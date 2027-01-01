@@ -116,3 +116,75 @@ Expect seven shard files and four summary lines. The script checks that
 the observed calls follow short-circuit order and that prefill matches
 the expected document and suffix lengths. Check disagreement counts
 before comparing performance across plans or devices.
+
+## Fused prompt, selective routing and frozen audit
+
+Keep the original GOEMOTIONS directory and 0.5B score files. Download the
+third split into that directory. The audit samples with replacement from
+the training file strictly for evaluation. The scripts do not train a model.
+
+```bash
+set -euo pipefail
+curl -fLsS https://raw.githubusercontent.com/google-research/google-research/master/goemotions/data/train.tsv -o "$GOEMOTIONS/train.tsv"
+out=results/emotions-rtx5080
+python fused.py --device cuda --out "$out"
+python fused_report.py "$out" | tee "$out/fused.txt"
+python audit.py --device cuda --out results/audit-rtx5080
+python audit_report.py results/audit-rtx5080 "$out" | tee results/audit-rtx5080/summary.txt
+python routing.py --device cuda --out "$out"
+python routing_report.py "$out" | tee "$out/routing.txt"
+```
+
+The Mac references use mps, results/emotions-mac and results/audit-mac.
+Model runners accept --local as above. The [protocol](ROUTING_PROTOCOL.md)
+fixes the guard width and criteria. Expect 16 fused score files, 64 audit
+files with 2,048 draws and seven timing files with nine runs each. Recheck
+the independent-device thresholds. Never transfer the Mac risk limits to
+new model outputs or dynamic batching.
+
+## 3B replication
+
+Use the [Qwen research license](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/aa8e72537993ba99e69dfaafa59ed015b17504d1/LICENSE)
+for noncommercial research. No weights are redistributed. Use the same
+GOEMOTIONS inputs, a fresh output directory and the previously described
+software environment. Optional --local paths must point to the 3B snapshot.
+The launcher verifies both local weight hashes before inference.
+
+```bash
+out=results/emotions-3b-rtx5080
+python scale.py emotions --device cuda --out "$out"
+python packing.py "$out" | tee "$out/packing.txt"
+python scale.py heldout --device cuda --out "$out"
+python heldout_report.py "$out" | tee "$out/heldout.txt"
+```
+
+Compare the two native model runs after verifying the reports above.
+
+```bash
+python model_report.py results/emotions-rtx5080 results/emotions-3b-rtx5080
+```
+
+The comparison rejects mismatched row indices, input lengths or human labels.
+It checks the same devices indirectly through the run directories you pass.
+Inspect environment.json in both directories to verify hardware.
+
+## Render the manuscript
+
+Run `python -m pip install typst==0.15.2` in a separate Python 3.12
+environment, then run `python render.py` in the repository root. The
+renderer supports the Markdown subset used by PAPER.md. Review the PDF
+after editing tables, links or section headings. The numerical discussion
+is authored from the recorded reports and does not update automatically.
+
+For the chart, run `python timing_figure.py results/emotions-mac results/emotions-3b-mac`.
+The first and second arguments must contain the completed seven-shard runs
+for the smaller and larger models respectively. The figure is written to
+the second directory.
+
+## Check the saved measurements without inference
+
+Run `bash verify.sh` in the reference Python environment. It uses temporary
+copies for regenerated files and requires no model or raw dataset. The
+checks cover the new analysis, including recorded source hashes where
+available. They do not regenerate the primary inference measurements.
+Exact textual comparisons may be sensitive to NumPy formatting changes.

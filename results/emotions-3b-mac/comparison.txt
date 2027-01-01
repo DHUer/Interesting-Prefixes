@@ -1,0 +1,10 @@
+results/emotions-mac order (2, 1, 3, 5, 0, 4) full F1 0.6094946401225115
+contiguous sum 16.966 sorted ratio 0.8399 sorted wins 7
+sorted sum 14.251 sorted ratio 1.0 sorted wins 0
+sorted32 sum 20.841 sorted ratio 0.6838 sorted wins 7
+sorted8 sum 16.849 sorted ratio 0.8458 sorted wins 7
+results/emotions-3b-mac order (2, 1, 3, 5, 0, 4) full F1 0.704635761589404
+contiguous sum 59.908 sorted ratio 0.8616 sorted wins 7
+sorted sum 51.617 sorted ratio 1.0 sorted wins 0
+sorted32 sum 96.309 sorted ratio 0.5359 sorted wins 7
+sorted8 sum 57.616 sorted ratio 0.8959 sorted wins 7
