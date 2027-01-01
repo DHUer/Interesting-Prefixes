@@ -1,0 +1,524 @@
+\documentclass[sigconf, nonacm]{acmart}
+
+%%% do not modify the following VLDB block %%
+%%% VLDB block start %%%
+\usepackage{pvldb}
+%%% VLDB block end %%%
+
+\renewcommand\vldbdoi{XX.XX/XXX.XX}
+\renewcommand\vldbpages{XXX-XXX}
+\renewcommand\vldbavailabilityurl{https://github.com/DHUer/Interesting-Prefixes}
+
+\newcommand{\RQ}[1]{\textbf{RQ#1}}
+\newcommand{\finding}[1]{\smallskip\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small\textbf{Takeaway.} #1}}\smallskip}
+
+\begin{document}
+\title{When Does Prefix Reuse Speed Up Semantic Queries? Cache-Aware Scheduling of LLM Predicates [Experiment, Analysis \& Benchmark]}
+
+%% Affiliations for S. Dai and S. Du inferred from email domains (msu.edu, uva.nl); confirm.
+\author{Xinyu Qiu}
+\affiliation{\institution{Northeastern University}\country{United States}}
+\email{qiu.xiny@northeastern.edu}
+\author{Ruiyang Xu}
+\affiliation{\institution{Northeastern University}\country{United States}}
+\email{xu.r@northeastern.edu}
+\author{Chuhong Xu}
+\affiliation{\institution{Sofia University}\country{United States}}
+\email{chuhong.xu@sofia.edu}
+\author{Shimeng Dai}
+\affiliation{\institution{Michigan State University}\country{United States}}
+\email{daishime@msu.edu}
+\author{Jack Liu}
+\affiliation{\institution{Trine University}\country{United States}}
+\email{yliu25@my.trine.edu}
+\author{Bo Su}
+\affiliation{\institution{Indiana University}\country{United States}}
+\email{subo@iu.edu}
+\author{Shaoshuai Du}
+\affiliation{\institution{University of Amsterdam}\country{Netherlands}}
+\email{s.du@uva.nl}
+
+\begin{abstract}
+Semantic query processors evaluate natural-language predicates by calling a large language model (LLM) once per row and predicate. Prefix-reuse optimizations count the prefill tokens saved by reusing cached prompt prefixes. We show that, in an executor that retains one rectangular KV tensor per group of rows, saving input tokens can make a semantic query slower when reuse forces the engine to run hundreds of small batches. We derive the exact LRU budget under which a schedule retains a document prefix and a minimum-group packing rule for rectangular KV caches. We then evaluate schedules with Qwen2.5 models on an Apple M4 Max and an NVIDIA RTX 5080 using matched controls that hold calls, groups or decisions fixed. With 512 cached slots and 896 GoEmotions comments, sorted retention beat uncached batches of 32 on the M4 Max but lost on every shard on the RTX 5080. The ranking changed again when the cache could hold the same batches as the competitor: at width 128, reuse reduced CUDA time by 22.9\% on Qwen2.5-0.5B and 51.6\% on 3B with identical predicate calls and final decisions. On eleven full QASPER papers, sharing one prefill across two predicates reduced time by 44.5\% on 3B and 43.5\% on a quantized 7B model relative to batching two full inputs. A separate risk arises at calibration: on 0.5B the two stacks disagreed on four of 1,024 selections at fixed thresholds and on 114 after recalibration. A fitted cost model picked the right plans on a prospective suite, but its calibration cost was not repaid on CUDA. These results separate the cost of a reuse schedule from the value of the cached prefix and from the stability of the decisions it serves.
+\end{abstract}
+
+\maketitle
+
+%%% do not modify the following VLDB block %%
+%%% VLDB block start %%%
+\vldbtopmatter
+%%% VLDB block end %%%
+
+\section{Introduction}
+
+Semantic operators let users filter, join and rank relational data with natural-language predicates that an LLM evaluates~\cite{patel2025lotus,liu2025palimpzest}. A semantic filter such as ``the review reports a late delivery'' becomes one model call per row. Because these calls dominate cost, optimizers borrow two classical ideas. They order predicates to reduce the number of expensive evaluations~\cite{hellerstein1993predicate,babu2004adaptive}, and they reorder rows and fields so that consecutive prompts share long prefixes whose key--value (KV) states a serving engine can cache~\cite{liu2025optimizing,kwon2023vllm,zheng2024sglang}. Their cost models estimate per-operator cost and quality, while prefix-reuse work in particular treats a saved prefill token as the unit of saved work.
+
+On a parallel accelerator, neither unit determines elapsed time. Consider a conjunction of two predicates over $N$ reviews with $s$ survivors of the first. Short-circuit evaluation makes $N+s$ calls under every schedule. A token-based optimizer prefers to evaluate both predicates on a review back to back, so that the second call reuses the review's cached prefix. That schedule runs many small forward passes. An uncached schedule instead recomputes every prefix in wide batches. On an RTX 5080 we observed the uncached schedule finishing first on every shard, even though retention reduced padded input from 205,939 to 79,367 positions (\S\ref{sec:gpu}). We study this trade-off in a Python executor that keeps one rectangular KV tensor per group; production engines with paged caches and continuous batching decouple reuse from batch shape, and we discuss which of our lessons should carry over (\S\ref{sec:discussion}).
+
+This paper is an experimental analysis of a single question: \emph{when does reducing prefill make a semantic query faster, and what else changes when a plan reuses prefixes?} We separate three quantities that call- and token-based optimizers conflate: the \emph{cost of a reuse schedule} (forward passes, padding, cache writes and reads), the \emph{value of the cached prefix}, and the \emph{stability of the decisions} the plan serves. We study four research questions.
+
+\begin{itemize}
+\item \RQ{1} How much cache does a schedule need, and how should rows be grouped under a rectangular cache budget? (\S\ref{sec:analysis}, \S\ref{sec:grouping})
+\item \RQ{2} When is reuse faster than wide recomputation, and does the ranking transfer across model sizes and hardware stacks? (\S\ref{sec:grouping}, \S\ref{sec:gpu}, \S\ref{sec:documents})
+\item \RQ{3} When should a plan start retaining prefixes, and is learning that switch worth its calibration cost? (\S\ref{sec:switch})
+\item \RQ{4} When is it worth preserving separate predicates instead of fusing prompts, and what guarantee can a fused plan carry? (\S\ref{sec:fusion})
+\end{itemize}
+
+\noindent\textbf{Contributions.}
+\begin{itemize}
+\item \emph{Analytical tools.} We adapt the classical stack-distance condition to state when LRU retains a row's prefix under a schedule, and we show that longest-first packing minimizes the number of initial groups under a rectangular slot budget (\S\ref{sec:analysis}).
+\item \emph{Methodology.} We design matched controls that hold calls, group membership or final decisions fixed while varying one factor, with paired shard-level intervals, on two complete hardware and software stacks (\S\ref{sec:method}).
+\item \emph{Findings.} Token counts mispredict the fastest schedule in this executor; the ranking between reuse and recomputation reverses across hardware and reverses again once the cache can hold a competitive batch; on six prospective queries a post hoc survival threshold chose the same plans as a fitted cost model; threshold recalibration can change many more decisions than numerical drift itself (\S\S\ref{sec:grouping}--\ref{sec:documents}).
+\item \emph{A guarded rewrite.} A selective prompt-fusion rule routes uncertain rows back to the original predicates and carries an exact simultaneous audit of precision, recall and disagreement on a fixed-shape protocol (\S\ref{sec:fusion}).
+\item \emph{Artifact.} All code, raw traces and per-trial logs are public, with a script that recomputes the reports from the recorded outputs.
+\end{itemize}
+
+\section{Background and Problem Setting}\label{sec:background}
+
+\subsection{Semantic filter queries}
+A query applies $k$ semantic predicates $p_1,\dots,p_k$ to a relation of $N$ text rows. Each predicate is a yes/no prompt. We read the margin between the \texttt{Yes} and \texttt{No} logits at the final position and compare it with a per-predicate threshold fitted on development data. A conjunction stops at the first negative answer and a disjunction at the first positive one, so the predicate order determines how many calls are needed. With fixed decisions, the call count depends only on that order.
+
+\subsection{Prefix reuse and rectangular caches}
+We use \emph{document-first} prompts: a system header and the row's text form a prefix, followed by a short predicate-specific suffix. All predicates applied to one row share that prefix, so its KV states can be computed once and reused for later calls~\cite{kwon2023vllm,zheng2024sglang,gim2024promptcache}. We model an engine that retains one padded KV tensor per active group of rows. A group $G$ whose longest prefix has $L$ tokens occupies $|G|\cdot L$ slots. The engine has a budget of $B$ slots and a maximum batch width $M$.
+
+\subsection{Which transformations preserve answers?}
+We distinguish two kinds of optimization. \emph{Call-preserving} transformations change predicate order, batching and caching but keep every prompt. If each document--predicate pair has a stable answer, they return the same rows. Floating-point execution can violate this stability assumption, so we log every executed margin and compare final row sets. \emph{Approximate rewrites}, such as fusing several predicates into one prompt, change the classifier itself. Section~\ref{sec:fusion} treats them separately and evaluates the rewrite both against human labels and against the original query.
+
+\section{Analysis of Reuse Schedules}\label{sec:analysis}
+
+\subsection{How much cache does a schedule need?}\label{sec:distance}
+Let $P_i$ be the length in tokens of row $i$'s reusable segment. For a row that needs a second call, let $D_i$ be $P_i$ plus the lengths of all distinct other segments referenced between its two uses, i.e., its reuse distance in tokens~\cite{mattson1970evaluation,zhong2009reuse}. We count only segments that the executor admits; it bypasses prefixes longer than the budget.
+
+\begin{proposition}[LRU retention]\label{prop:lru}
+Assume an initially empty cache, indivisible segments and that each segment individually fits in a budget of $B$ tokens. LRU retains segment $i$ between its two uses if and only if $D_i\le B$.
+\end{proposition}
+\begin{proof}
+Every intervening segment is more recent than $i$. Once their total size together with $i$ exceeds $B$, LRU must evict $i$ before any of them. Conversely, older entries are evicted first whenever the set of $i$ and the intervening segments still fits.
+\end{proof}
+
+\noindent The prefill saved by a schedule is therefore the sum of $P_i$ over second-call rows with $D_i\le B$. The scheduling window, i.e., how many rows the first predicate processes before the second runs, determines $D_i$. A model that counts only calls is indifferent between windows; this one is not. The condition is the variable-size form of Mattson's stack distance; we use it to replay scheduling windows (\S\ref{sec:grouping}), whereas the group-wise strategies below release each group's cache explicitly.
+
+\subsection{Grouping under a rectangular budget}\label{sec:packing}
+Assume each row has a document-first prefix of length $L_i\le B$. A group $G$ is feasible when $|G|\le M$ and $|G|\max_{i\in G}L_i\le B$. We evaluate all surviving predicates on a group before moving to the next. The model then processes each prefix once, and each suffix runs once per required call. For indivisible, distinct prefixes this achieves the minimum unpadded input work; the bound excludes reuse of smaller common segments.
+
+\begin{proposition}[Longest-first packing]\label{prop:packing}
+Sort rows by nonincreasing prefix length. Repeatedly take the longest remaining row, of length $L$, and the next rows up to a total of $\min(M,\lfloor B/L\rfloor,\text{remaining count})$. This minimizes the number of initial groups among feasible partitions.
+\end{proposition}
+\begin{proof}
+Consider a minimum partition and the group containing the longest row. Its capacity equals the greedy count. Empty slots can be filled by moving the longest rows from other groups, dropping any group this empties, without increasing the number of groups. If a longer row outside this group precedes a shorter member in sorted order, exchange them. The first group's maximum is unchanged and the other group's maximum cannot increase. Repeating yields the greedy first group. By induction on the number of rows, the same argument applies to the remaining partition.
+\end{proof}
+
+\noindent Sorted batching under this max-times-count cost is a standard idea; we state the result because the executor relies on it.
+
+\noindent The result concerns initial groups only. The number of later rounds also depends on which rows survive: two groups with one survivor each may need twice as many later passes as one group containing both. Nor does the result minimize latency when the engine can afford to recompute a prefix in a much larger batch. We checked the proposition against exhaustive partition search over 3,003 eight-row length multisets drawn from seven lengths at $B=512$, and tested the batch cap separately.
+
+\subsection{When should a plan start caching?}\label{sec:strategies}
+Proposition~\ref{prop:packing} assumes every prefix is retained from the first predicate onward. A query that eliminates 90\% of its input in one pass has little use for most of those prefixes, and retention fragments later work. For a group of $g$ rows with independent survival probability $s$, the next predicate issues a forward pass with probability $1-(1-s)^g$, and conditional on doing so its expected batch size is $gs/(1-(1-s)^g)$. At $g=10$ and $s=0.1$, about 65\% of groups issue that pass, with 1.54 rows on average. We compare three strategies:
+\begin{itemize}
+\item \textbf{Retain} applies Proposition~\ref{prop:packing} to the input. Each group completes the query before releasing its cache, and each row is read once.
+\item \textbf{Repack} sorts the remaining rows by length and runs uncached batches of up to 32 at every predicate, so survivors from different input batches can share later batches.
+\item \textbf{Defer} runs the first predicate in uncached sorted batches of 32, then packs the survivors under the slot limit and retains their prefixes until the end. Each survivor's text is read twice.
+\end{itemize}
+Independence is only illustrative; the planner replays the observed joint decisions.
+
+\subsection{A four-term cost model}\label{sec:costmodel}
+To choose among strategies without timing each, we predict elapsed time as a nonnegative linear combination of four counts that a replay of frozen decisions produces: forward passes (nonempty predicate batches), input positions (prefix misses, suffixes and padding), cache writes (newly retained padded prefix slots) and cache reads (padded slots gathered for survivors). We fit by enumerating active coefficient subsets and solving least squares on each feasible subset. The coefficients fit total runtime and can absorb overlapping kernel costs; they are not kernel launch times.
+
+\section{Experimental Methodology}\label{sec:method}
+
+\subsection{Workloads}
+\textbf{Synthetic reviews (pilot).} Thirty-two templated product reviews and a conjunction of two predicates (late delivery, damaged item). The first eight reviews calibrate separate thresholds per predicate and layout; the remaining 24 form the test relation. Four budgets, two predicate orders, two layouts and three scheduling windows each receive three timed executions in shuffled order.
+
+\textbf{GoEmotions disjunction.} We sample 1,024 comments without replacement from each of the development and test splits of GoEmotions~\cite{demszky2020goemotions} (seed 42). The query asks whether a comment expresses any of admiration, amusement, approval, gratitude, joy or love; a row is positive if any of these human labels is present. Each label is a separate yes/no predicate. We fit each threshold on development F1, resolving ties toward fewer positives, and enumerate all 720 predicate orders on development predictions to minimize calls under short-circuit OR. Because every suffix has 12 tokens, this order also minimizes estimated unpadded prefill under complete prefix reuse.
+
+\textbf{QASPER documents.} From QASPER v0.3~\cite{dasigi2021qasper} development papers we keep full main-section text and require two questions whose annotations all give the same non-null Boolean answer. All eleven eligible papers enter the study; the query returns a paper if either answer is yes (seven are positive). Header plus document span 1,493 to 17,299 tokens (median 4,963).
+
+\subsection{Models and platforms}
+For short inputs we use Qwen2.5-0.5B-Instruct and Qwen2.5-3B-Instruct~\cite{qwen2024qwen25} in FP16 with eager attention. For long documents we use the 3B model in FP16 and a 7B-Instruct NF4 checkpoint with BF16 compute, both with PyTorch scaled dot-product attention and 1,024-token prefill chunks. Table~\ref{tab:platforms} lists both stacks. Both use the same FP16 model files, and we report within-machine rankings; the stacks differ in framework version, host scheduling, memory system and accelerator, so no comparison isolates the accelerator.
+
+\begin{table}[t]
+\caption{Hardware and software stacks. Both use Transformers 4.57.3.}\label{tab:platforms}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & Apple M4 Max & NVIDIA RTX 5080 \\
+\midrule
+Device memory & unified & 16 GB + 128 GB host \\
+Host & M4 Max SoC & Threadripper PRO 7975WX \\
+OS / backend & macOS / MPS & Windows 11 / CUDA 12.8 \\
+PyTorch & 2.16.0 & 2.11.0+cu128 \\
+Python / NumPy & 3.14 / 2.6.0 & 3.12 / 2.5.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Execution and timing protocol}
+The executor passes cached tensors directly to the model and synchronizes the device around each timed region. Unless stated otherwise we exclude model loading, tokenization and plan construction, and include tensor preparation, synchronized inference and cache management. Policies run in shuffled order after a warmup group. The seven-shard experiments split 896 test comments into disjoint shards of 128 rows; the first 128 sampled test rows serve as a pilot and for warmup. We report medians of repeated passes or sums of per-shard medians, as stated for each table. Tables~\ref{tab:shards}, \ref{tab:3b} and~\ref{tab:cuda}, the survival sweep and both transfer suites use one timed pass per policy per shard; Tables~\ref{tab:matched}, \ref{tab:routing}, \ref{tab:capacity} and~\ref{tab:documents} use three. Totals for the same policy drift across sessions, e.g., 3B retention at 512 slots took 31.63 seconds in one CUDA session and 22.58 in another, so we interpret only contemporaneous comparisons and treat cross-session and cross-stack ratios as descriptive. The engine records every executed margin, so we can audit decision drift whenever padding, grouping or precision changes.
+
+\subsection{Statistics}
+Paired intervals are 95\% percentile intervals from 10,000 resamples of whole shards or papers, with the same indices across plans~\cite{efron1979bootstrap}; seeds are recorded in the artifact. Ratios divide sums of times. These intervals condition on the fitted thresholds, the chosen queries and one or three timings per policy per shard, and omit calibration variance; with seven shards they describe timing variation, not generalization to other queries. Where a plan wins on all seven shards, an exact one-sided sign test gives $p=0.0078$. We label exploratory comparisons and the two prospectively frozen protocols (\S\ref{sec:transfer}, \S\ref{sec:fusion}) explicitly; no multiplicity correction is applied.
+
+\subsection{Numerical validity}
+An initial FP16/MPS run produced nonfinite margins under left padding, and we excluded it. With a causal mask, positions preceding the first real token can have no valid key. We therefore place padding immediately after the first real token, mask it as a key and assign positions from the cumulative valid-token count; the code rejects nonfinite production margins. On 32 test comments times six predicates, the original left pad token produced 123 nonfinite margins, left-padded newlines produced one, and either token placed after the first real token produced zero. Against unpadded inputs the corrected margins differ by at most 0.03125 on MPS and 0.0625 on CUDA. We did not establish the precise kernel cause.
+
+\section{Grouping and Reuse}\label{sec:grouping}
+
+\subsection{Pilot: reuse distance predicts cache needs}
+Damage-first evaluation makes 37 calls versus 42 for delay-first. Holding damage-first and document-first fixed, every plan returns all nine positive rows with no false positives. Table~\ref{tab:pilot} compares scheduling windows. The last column comes from reuse-distance replay (Proposition~\ref{prop:lru}); timings are from three trials per cell.
+
+\begin{table}[t]
+\caption{Pilot schedules on 24 test reviews (0.5B, M4 Max).}\label{tab:pilot}
+\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Window & Prefill & Median & Range & Smallest $B$ \\
+ & at $B{=}512$ & ms & ms & for all hits \\
+\midrule
+1 & 3,382 & 586.67 & 562.36--591.25 & 115 \\
+4 & 3,382 & 588.32 & 573.03--605.86 & 457 \\
+24 & 4,871 & 672.85 & 665.30--720.20 & 2,628 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Breakpoints are sharp. At $B=2{,}048$ the calibration relation fits in cache; the planner breaks a tie in favor of window 24 and saves 572 tokens on the test input, whereas window four saves 1,489. The next breakpoint for window 24 is only 11 tokens away at $B=2{,}059$, where savings rise to 916. A post hoc projection that repeats the calibration decisions over the test document lengths chooses window four. Across 100 permutations of the test rows, window four always uses 3,382 tokens and window 24 uses 3,496--4,871; these permutations vary order alone. The breakpoint analysis also exposes an admission effect: at $B=113$ window four saves 113 tokens, at $B=114$ it saves none. The executor bypasses oversized prefixes, so admitting more documents can evict a previously reusable prefix. We simulate those small budgets directly; above the maximum prefix length we check LRU replay on both sides of each predicted breakpoint. A window of one already captures all reuse at 512 tokens, so the pilot cannot show an optimizer advantage; the following workloads make small windows costly.
+
+\subsection{Token counts need a capacity rule}
+On 1,024 GoEmotions test comments, the frozen 0.5B query selects 328 rows, of which 199 carry a target label, against 325 labeled positives: precision 60.67\%, recall 61.23\%, F1 60.95\%. Preserving the model's output is thus a much weaker requirement than returning the human-labeled set. Development optimization chooses the order approval, amusement, gratitude, love, admiration, joy, reducing calls from 4,828 in the listed label order to 4,550 and tying the best held-out count.
+
+In unpadded replay at a 512-token budget, a fixed window of eight and a singleton window both use 95,956 prefill tokens. Expanding to 16 raises prefill to 157,373, and sorting that window by decreasing length raises it further to 188,797, even as padded work falls from 199,002 to 193,379. Grouping the longest comments together reduces padding but concentrates enough prefix bytes to cause eviction: length sorting needs a capacity rule.
+
+\subsection{What makes the measured query faster?}
+Table~\ref{tab:matched} isolates grouping from reuse on the 128-row pilot shard. All policies return the same final rows as the frozen run; the original-order uncached policy executes one extra call. \emph{Matched groups, uncached} uses exactly the groups of the proposed schedule but recomputes the input at every predicate.
+
+\begin{table}[t]
+\caption{Grouping versus reuse on 128 test comments (0.5B, M4 Max). Prefill and padded input in tokens; time is the median of three passes.}\label{tab:matched}
+\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Policy & Calls & Passes & Prefill & Padded & s \\
+\midrule
+Original order, uncached 32 & 544 & 24 & 28,779 & 36,598 & 3.171 \\
+Sorted, uncached 32 & 543 & 24 & 28,735 & 30,965 & 2.762 \\
+Matched groups, uncached & 543 & 66 & 28,735 & 29,472 & 3.317 \\
+Cached, groups of four & 543 & 192 & 11,642 & 12,808 & 3.450 \\
+Cached, fill in input order & 543 & 84 & 11,642 & 13,156 & 2.326 \\
+Cached, sorted to capacity & 543 & 66 & 11,642 & 11,812 & 1.993 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Holding grouping fixed, prefix reuse reduces median time by 39.9\%. Holding unpadded work fixed, groups of four take 73.1\% longer than the sorted schedule, and caching four rows at a time loses even to the large uncached batch. This reversal is why token counts alone can recommend an inferior schedule.
+
+We then time the remaining 896 test comments in seven shards, once per policy per shard in shuffled order (Table~\ref{tab:shards}). The sorted-eight control splits any group that would exceed the same 512-slot budget. These are additional timing observations on the same test split used for replay.
+
+\begin{table}[t]
+\caption{Seven held-out shards of 128 comments (0.5B, M4 Max, 512 slots). ``Changes'' counts output differences from the frozen run.}\label{tab:shards}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Policy & s & Passes & Padded & Changes & F1 \\
+\midrule
+Sorted, uncached 32 & 20.841 & 168 & 233,871 & 1 & 60.67 \\
+Sorted, cached up to 8 & 16.849 & 669 & 85,144 & 1 & 60.67 \\
+Cached, input order & 16.966 & 607 & 95,119 & 1 & 60.67 \\
+Cached, sorted to capacity & 14.251 & 463 & 85,559 & 0 & 60.78 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The capacity rule wins on all seven shards. It uses 415 more padded positions than sorted-eight but eliminates 206 forward passes and reduces total time by 15.4\%; relative to sorted uncached execution the reduction is 31.6\%, with per-shard ratios from 0.664 to 0.701. All three baseline differences from the frozen outputs are false positives on two distinct rows whose approval margins move from 0.96875 to 0.984375 or 1.0 at a threshold of 0.984375. The sorted policy makes 4,006 calls versus 4,000 or 4,001 for the alternatives. A system that requires identical answers should test score stability around its decision boundaries.
+
+\subsection{A larger model}
+We replace the 0.5B model with Qwen2.5-3B-Instruct on the same machine, keeping the comments, labels, prefix lengths, shards, precision and schedule search. Recalibration on the same development comments selects the same order. The 3B model reaches 70.46\% frozen test F1 and executes 4,044 calls instead of 4,550 on 1,024 rows; its predicted disjunction accepts 430 rows, so short-circuiting saves more work (Table~\ref{tab:3b}, Figure~\ref{fig:timing}).
+
+\begin{table}[t]
+\caption{Seven-shard totals for both model sizes (M4 Max).}\label{tab:3b}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & 0.5B & 3B & 3B & 3B & 3B \\
+Policy & s & s & calls & passes & changes \\
+\midrule
+Sorted, uncached 32 & 20.84 & 96.31 & 3,573 & 168 & 2 \\
+Sorted, cached up to 8 & 16.85 & 57.62 & 3,568 & 678 & 1 \\
+Cached, input order & 16.97 & 59.91 & 3,559 & 602 & 3 \\
+Cached, sorted to capacity & 14.25 & 51.62 & 3,568 & 468 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/timing}
+\caption{Relative time to run the six-predicate query under each schedule on both models (M4 Max).}\label{fig:timing}
+\Description{Bar chart of relative query time for four schedules on Qwen2.5-0.5B and 3B.}
+\end{figure}
+
+On 3B the capacity rule again wins on all seven shards, reducing total time by 46.4\% against sorted uncached and 10.4\% against sorted-eight. The latter pair uses identical call counts and 79,046 unpadded tokens each, yet differs on two final decisions. The advantage of caching over recomputation grows while the advantage over another cached schedule shrinks. The same 512 slots also represent different physical budgets (6~MiB for 0.5B with 24 layers and two 64-dimensional KV heads, 18~MiB for 3B with 36 layers and two 128-dimensional KV heads, both in FP16), so the comparison does not isolate parameter count.
+
+\finding{On the M4 Max under a fixed slot budget, token counts alone picked the wrong schedule: the fastest schedule kept full reuse while using few initial groups, which Proposition~\ref{prop:packing} minimizes. Section~\ref{sec:gpu} shows that this ranking depends on the stack.}
+
+\section{When to Start Caching}\label{sec:switch}
+
+We vary the first predicate's threshold over five development percentiles, using the first two or all six predicates. A survivor of an OR filter is a negative row that still needs an answer. Changing a threshold changes the query, so timing comparisons hold the query fixed within each cell. We use the 0.5B model and the seven test shards, randomize thirty jobs per shard and execute each once. Figure~\ref{fig:survival} plots time against the observed share sent to the second predicate.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/survival}
+\caption{Query time by first-predicate survival for two and six predicates (0.5B, M4 Max). Panels use different vertical scales.}\label{fig:survival}
+\Description{Two line charts of query time versus first-predicate survival for retain, repack and defer strategies.}
+\end{figure}
+
+At six predicates, 89 of 896 rows survive the most permissive first test. Deferral executes 98 passes versus 343 for immediate retention; although padded work rises from 53,579 to 60,821 positions, total time falls from 8.66 to 6.26 seconds. At the opposite end, 796 rows survive and deferral takes 16.84 seconds versus 15.30 for retention. With two predicates, repacking is fastest at the two lowest survival levels and retention at the other three. The first decision is therefore \emph{when} to cache; packing decides which groups to form once that decision is made.
+
+\subsection{Is learning the switch worth its cost?}
+Choosing the fastest observed plan per query from two development shards gives 92.63 seconds in total versus 95.67 for the best fixed policy (deferral), but direct profiling costs 82.33 seconds, more than 27 times the saving from one sweep. We instead fit the cost model of \S\ref{sec:costmodel} on twelve observations: the two median-threshold queries, both development shards and all three strategies (Table~\ref{tab:prices}). The model assumes these prices remain useful over the studied range of batch sizes; extrapolation to larger batches or longer documents needs another test.
+
+\begin{table}[t]
+\caption{Fitted device prices (0.5B, M4 Max).}\label{tab:prices}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Count replayed from frozen decisions & Fitted price \\
+\midrule
+Forward passes & 9.79 ms per pass \\
+Input positions (misses, suffixes, padding) & 73.51 $\mu$s per slot \\
+Cache writes (new padded prefix slots) & 15.55 $\mu$s per slot \\
+Cache reads (padded slots gathered) & 17.31 $\mu$s per slot \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A prospective check on new rows and queries}\label{sec:transfer}
+After analyzing the sweep, we committed a transfer protocol and six predictions before timing any new query. We draw 896 unused test comments, reverse the learned order, take its first three or five predicates and set the first threshold to the 15th, 45th or 75th development percentile. Each query and plan runs once per shard in randomized order, including schedule construction (Table~\ref{tab:transfer}). This tests a change of query shape and rows within one corpus, not a change of device.
+
+\begin{table}[t]
+\caption{Prospective transfer suite on 896 new comments (seconds, M4 Max).}\label{tab:transfer}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}rrrrrll@{}}
+\toprule
+Depth & Pctl. & Retain & Repack & Defer & Predicted & Fastest \\
+\midrule
+3 & 15 & 7.15 & 6.31 & 6.01 & Defer & Defer \\
+3 & 45 & 8.29 & 9.06 & 8.35 & Defer & Retain \\
+3 & 75 & 9.21 & 11.58 & 10.37 & Retain & Retain \\
+5 & 15 & 8.86 & 8.00 & 6.74 & Defer & Defer \\
+5 & 45 & 11.32 & 13.53 & 10.46 & Defer & Defer \\
+5 & 75 & 12.87 & 18.24 & 13.61 & Retain & Retain \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The selected plans take 53.64 seconds against 55.54 for the best fixed plan (deferral) and 53.57 for the per-query optimum in hindsight. Resampling the seven paired shards and reselecting the best fixed policy on every draw yields a time ratio of 0.966 (0.962--0.971); the interval conditions on the six queries and the fitted model. The selected plans change 12 of 5,376 query--row decisions relative to immediate retention. The predictor ranks five of six cases correctly but underestimates all 18 runtimes, with a mean absolute percentage error of 9.44\%. A post hoc rule that defers below 50\% estimated survival and retains otherwise chooses exactly the same plans on these six cases. The data support a switch in strategy; they do not establish that a learned model is necessary. At the observed gain of 1.90 seconds per six-query suite, recovering 16.26 seconds of device calibration takes nine repetitions, before charging score collection or optimizer CPU time.
+
+\finding{On the M4 Max, first-predicate survival decided whether caching paid. On six prospective queries a post hoc survival threshold chose the same plans as the fitted model; for infrequent workloads such a rule deserves consideration first.}
+
+\section{Preserving versus Fusing Predicates}\label{sec:fusion}
+
+A user who needs only the final Boolean answer could ask all six questions in one prompt. We append one yes/no question asking whether the comment expresses any of the six emotions and fit its threshold on development F1. On the 896 timing rows the single prompt takes 4.50 seconds in an exploratory run. It changes 104 decisions relative to the six-predicate frozen outputs, gaining six true positives but adding 48 false positives; F1 moves from 60.78 to 57.42. A paired bootstrap over 10,000 row resamples gives a difference of $-3.36$ points ($-6.62$ to $+0.05$). The interval assumes exchangeable comments, and we do not infer a clear population F1 loss. The disagreement itself matters when an application promises to preserve existing predicate semantics.
+
+\subsection{A selective rewrite}
+We use the fused margin as a routing score. If its distance from the fused development threshold of $-0.453125$ is strictly below 1.0, the comment is reevaluated with the six separate predicates; otherwise we return the fused decision. The width was chosen after inspecting development scores, and we had already inspected test results for the two endpoints. We therefore froze a protocol before scoring a fresh audit sample, an internal prospective check of a single rule: 2,048 comments drawn uniformly with replacement from the 43,410 rows of the GoEmotions training file (seed 20270101), used only for evaluation. Every prompt uses a fixed width of 128 positions and batch size 32, and we score all seven questions to observe both potential decisions. The 54 repeated draws and a reversed first batch produce identical margins, which supports, but cannot prove, that fixed-shape scoring acts deterministically on each row.
+
+\begin{table}[t]
+\caption{Fixed-shape audit on 2,048 fresh draws (0.5B, M4 Max). Disagreements are with the six-predicate reference.}\label{tab:audit}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Policy & TP & FP & FN & Disagree \\
+\midrule
+Six predicates & 400 & 238 & 304 & 0 \\
+Single prompt & 434 & 349 & 270 & 293 \\
+Selective rewrite & 402 & 243 & 302 & 25 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The selective rule routes 988 comments (48.2\%) to the separate predicates (Table~\ref{tab:audit}). Its observed human precision is 62.33\%, recall 57.10\% and disagreement with the model reference 1.22\%.
+
+\subsection{A simultaneous audit}
+For each of three failure probabilities we invert the binomial CDF to obtain an exact one-sided upper confidence limit at tail probability $0.05/3$~\cite{clopper1934use}. The counts are false positives among selected rows (243/645), false negatives among labeled positives (302/704) and disagreements among all draws (25/2,048). Conditional on their denominators, these counts are binomial under independent sampling from the fixed corpus and a fixed rowwise rule. The union bound gives simultaneous coverage of at least 95\% without assuming independence between metrics. The audit gives lower limits of 58.13\% precision and 53.03\% recall (rounded outward) and an upper limit of 1.85\% disagreement, satisfying the predeclared targets of 50\%, 50\% and 5\%. The targets are modest, and the inference applies only to this corpus and scoring procedure; choosing among several widths on these draws would invalidate it.
+
+\subsection{Timed routing}
+The audit scores every branch at one shape, whereas a real executor batches a variable number of uncertain rows. We repeat the seven-shard test with a shared implementation of all three paths, three shuffled passes per shard after warmup, and verify short-circuit decisions from the logged margins (Table~\ref{tab:routing}, sums of within-shard medians from one session). The six-predicate total differs from the earlier single-pass result, so we compare only within this session.
+
+\begin{table}[t]
+\caption{Timed routing on seven shards (0.5B, M4 Max).}\label{tab:routing}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Policy & s & Passes & Padded & Disagree & F1 \\
+\midrule
+Six predicates & 12.35 & 463 & 85,559 & 0 & 60.78 \\
+Selective rewrite & 10.01 & 233 & 101,480 & 13 & 60.17 \\
+Single prompt & 4.59 & 28 & 65,376 & 104 & 57.42 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The selective rewrite sends 376 of 896 rows to the separate predicates and reduces time by 18.9\% despite processing 18.6\% more padded tokens: the extra fused prompt costs work on every row but removes enough small predicate batches to nearly halve the forward passes. The single prompt is fastest and changes 11.6\% of reference outputs. The middle policy is useful when that degree of change is too costly and some disagreement is acceptable. Its observed 1.45\% disagreement is descriptive; variable batch shapes do not inherit the fixed-shape audit bounds.
+
+\finding{Fusion trades call structure for semantic drift. Routing uncertain rows back gives a middle point whose disagreement can be audited exactly, but only for the audited execution shape.}
+
+\section{Portability to a Discrete GPU}\label{sec:gpu}
+
+We replay all protocols with the same FP16 weights on the RTX 5080 stack (Table~\ref{tab:platforms}) and focus on within-machine rankings.
+
+\subsection{Recalibration amplifies small numerical changes}
+All 144 CUDA pilot trials reproduced their local replay, yet none of the 48 pilot cells had identical work and selected IDs across devices. For example, damage-first at $B=512$ with window four still made 37 calls and used 3,382 input tokens, but selected eight of nine positives on CUDA and nine on MPS; a comparison of calls and prefill alone would miss this. On GoEmotions we applied both sets of fitted thresholds to both sets of scores for all 1,024 frozen test rows (Table~\ref{tab:cuts}).
+
+\begin{table}[t]
+\caption{Cross-applying device-local thresholds (0.5B, 1,024 test rows). Columns count changed decisions.}\label{tab:cuts}
+\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Scores & Cuts & Selected & vs. Mac & vs. CUDA \\
+\midrule
+MPS & MPS & 328 & 0 & 114 \\
+CUDA & MPS & 328 & 4 & 114 \\
+MPS & CUDA & 440 & 112 & 4 \\
+CUDA & CUDA & 440 & 114 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The approval threshold moved from 0.984375 to 0.171875. On Mac development scores these candidates achieved 19.32 and 18.88 F1; on CUDA scores the order reversed at 18.70 and 18.88. Holding CUDA scores fixed and starting from the Mac cuts, changing only the approval cut to its CUDA value flips 113 decisions, and the result differs from the full CUDA calibration on just one row. This sensitivity is model dependent: the independently calibrated 3B runs differ on only three test rows, with frozen F1 of 70.46 on MPS and 70.82 on CUDA. Development F1 can be nearly indifferent between thresholds that produce quite different query results.
+
+\subsection{The fastest schedule changes}
+The seven-shard replay uses each model's device-local order and thresholds; the 0.5B model moves \emph{love} from fourth to last on CUDA, while the 3B order is unchanged. Intervals resample the seven shards (seed 193).
+
+\begin{table}[t]
+\caption{Seven-shard schedules on CUDA (512 slots).}\label{tab:cuda}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & 0.5B & 0.5B & 3B & 3B \\
+Schedule & s & passes & s & passes \\
+\midrule
+Sorted, uncached 32 & 7.48 & 168 & 17.23 & 168 \\
+Sorted, cached up to 8 & 29.12 & 668 & 43.29 & 678 \\
+Cached, input order & 25.46 & 602 & 40.50 & 602 \\
+Cached, sorted to capacity & 19.72 & 463 & 31.63 & 468 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/device}
+\caption{Time ratio of sorted retention to sorted uncached execution on each stack, with paired shard intervals.}\label{fig:device}
+\Description{Dot plot of time ratios with intervals for two models on MPS and CUDA; CUDA ratios exceed one.}
+\end{figure}
+
+At 512 slots sorted retention still beats the cached eight-row control, yet the uncached schedule wins on every shard for both sizes (Table~\ref{tab:cuda}, Figure~\ref{fig:device}). With 0.5B, retention reduces padded positions from 205,939 to 79,367 while taking 2.64 times as long (2.51 to 2.76); with 3B the ratio is 1.84 (1.74 to 1.93). The corresponding Mac ratios were 0.68 and 0.54. The two plans disagree on five final row IDs for 0.5B and two for 3B. The extra forward passes are one plausible explanation, although the comparison also changes gathering, padding and the number of retained states. The tables also admit a host-side explanation that we did not profile: CUDA time per pass barely changes with width (about 44.5~ms for uncached 32 versus 42.6~ms for retention on 0.5B), and the retention run at 512 slots drew about 104~W of whole-board power versus about 197~W for uncached 32 (Table~\ref{tab:capacity}). Fixed per-pass costs in Python dispatch, kernel launch or cache construction would produce both patterns.
+
+\textbf{Holding group membership fixed.} On the 128-row pilot shard, matched recomputation and sorted retention both executed 474 calls in 66 passes and agreed with every frozen output. Reuse reduced padded input from 25,975 to 10,984 positions but \emph{increased} median CUDA time from 1.895 to 2.053 seconds, whereas the same comparison on the Mac favored reuse by 39.9\%. The CUDA difference persists with equal calls, passes and decisions in this sample and includes the cost of building, copying and gathering prefix tensors.
+
+\subsection{When the cache can hold a competitive batch}
+A 512-slot limit constrains retention much more than recomputation. We therefore repeat the seven-shard study with enough storage to keep each sorted group intact at widths 32 and 128, allowing 66 slots per row (the observed maximum). For each width, cached and uncached execution use identical groups, order, thresholds and model. Each shard receives three randomized passes per plan after warmup on the excluded first shard; we include cache operations and inference, and read NVML whole-board energy over the same region (Table~\ref{tab:capacity}).
+
+\begin{table}[t]
+\caption{Capacity-matched schedules on CUDA: sums of per-shard medians and whole-board energy.}\label{tab:capacity}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Policy & 0.5B s & 0.5B kJ & 3B s & 3B kJ \\
+\midrule
+Retain, 512 slots & 17.61 & 1.84 & 22.58 & 4.25 \\
+Uncached 32 & 6.38 & 1.26 & 16.54 & 5.26 \\
+Cached 32, 2,112 slots & 6.78 & 0.98 & 11.84 & 3.05 \\
+Uncached 128 & 3.90 & 1.10 & 18.96 & 6.06 \\
+Cached 128, 8,448 slots & 3.01 & 0.69 & 9.18 & 2.98 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Holding width fixed, every cached and uncached pair issues exactly the same sequence of row--predicate calls and returns the same final rows. The 0.5B model takes 6.3\% longer with caching at width 32 but saves 22.9\% at 128 (ratio 0.771, 0.725--0.820), and its board energy decreases at both widths. For 3B, caching saves 28.4\% at 32 and 51.6\% at 128 (ratio 0.484, 0.470--0.497; seed 712). The widest caches permit up to 99~MiB and 297~MiB of persistent prefixes; peak PyTorch allocations including the models reach 1,460~MiB and 7,171~MiB. Width alone can also hurt: uncached 3B execution takes 14.6\% longer at 128 than at 32. Comparing widths changes five output IDs on 0.5B and three on 3B, although each matched pair agrees internally. These are exploratory controls on the same shards. Repeated 512-slot totals differ across sessions, particularly on 3B, so we restrict ratios to contemporaneous trials.
+
+\finding{With a cache large enough to keep the competitor's batch width, reuse won on CUDA in three of four matched pairs; only 0.5B at width 32 was slower. A scheduler should choose cache budget and batch width jointly and recheck output stability when either changes.}
+
+\subsection{A switch that never fires}
+For 0.5B on CUDA, the development sweep selected repacking in all ten combinations of depth and threshold, and repacking also won on the test shards in all ten. The CUDA sweep took 36.20 seconds with repacking, 70.45 with deferral and 121.07 with immediate retention. At six predicates and the lowest threshold, repacking made 63 passes versus 343, and passed 96 rows to the second predicate versus 88: nominally identical thresholds can still generate different workloads. Fitting the same cost model to twelve CUDA observations gives 37.21~ms per forward pass versus 9.79~ms on the Mac; these regression coefficients absorb correlated costs and cannot be read as kernel launch times. The CUDA plan, saved before timing the disjoint 896 comments, chose repacking for all six transfer queries.
+
+\begin{table}[t]
+\caption{Transfer suite on both stacks (seconds).}\label{tab:transfer-gpu}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Suite & Retain & Repack & Defer & Chosen & Best fixed \\
+\midrule
+M4 Max & 57.69 & 66.73 & 55.54 & 53.64 & 55.54 \\
+RTX 5080 & 78.22 & 20.01 & 40.19 & 20.01 & 20.01 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The CUDA predictions were all correct, with 8.00\% mean absolute percentage error across 18 runtimes, yet planning saved no time over a fixed strategy (Table~\ref{tab:transfer-gpu}), and no repetition count recovers the 13.30 seconds of calibration. The chosen runs differ from immediate retention on 48 of 5,376 query--row decisions. Because the two calibrations chose different orders and cuts, the totals do not support a hardware speedup ratio.
+
+\subsection{Selective fusion on CUDA}
+With a CUDA-fitted fused cut of $-0.46875$, fully separate predicates took 14.58 seconds, selective fusion 7.56 and a single prompt 1.14 in a three-pass session; the separate-prompt total differs appreciably from the earlier single pass, so we use the contemporaneous reference. The guarded plan rechecked 378 of 896 comments and changed seven final decisions; the single prompt changed 86. Human F1 was 59.76, 60.15 and 57.23. On the same 2,048 audit draws, the CUDA guard disagreed with its reference ten times; duplicates and the permuted batch were stable. The simultaneous audit yields lower bounds of 51.94\% precision and 66.33\% recall and an upper bound of 0.94\% disagreement. No separate protocol or targets were frozen for this replication, so we treat it as descriptive. These bounds reuse the original audit rows, supply no joint coverage across machines and do not certify variable-batch timings.
+
+\section{One Document, Two Predicates}\label{sec:documents}
+
+The preceding reversal concerns short comments. With one long document, a second call would reread thousands of tokens. On the eleven QASPER papers, a small workload produced by an unusually strict eligibility filter, we run Qwen2.5-3B in FP16 and the 7B NF4 checkpoint on the RTX 5080; the second checkpoint changes quantization as well as size. No threshold is fitted: a nonnegative margin counts as yes, and each suffix is read at its own final position before any right padding. The first experiment always scores both questions: \textbf{Serial} prefills the document separately for each, \textbf{Batch} does so as a batch of two, and \textbf{Branch} prefills once and expands the stored prefix over both suffixes. The second stops on a positive first answer: \textbf{Stop} recomputes the prefix for a second call, and \textbf{Retain} crops the first suffix from the cache. Every method starts with an empty cache, so each latency includes document prefill. We warm each method once, run three shuffled passes per paper and sum within-paper medians of wall time and NVML board energy, without idle subtraction (Table~\ref{tab:documents}).
+
+\begin{table}[t]
+\caption{Single-document plans on CUDA. Peak is the maximum PyTorch allocation including weights.}\label{tab:documents}
+\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Plan & 3B s & 3B kJ & 7B s & 7B kJ & 7B MiB \\
+\midrule
+Serial & 15.20 & 4.08 & 28.32 & 7.93 & 6,585 \\
+Batch & 13.79 & 3.77 & 25.33 & 7.13 & 7,854 \\
+Branch & 7.64 & 2.06 & 14.32 & 4.00 & 8,138 \\
+Stop & 12.25 & 3.32 & 20.98 & 5.89 & 6,585 \\
+Retain & 7.95 & 2.08 & 14.54 & 4.02 & 6,585 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At fixed depth, branching reduces unpadded input from 114,426 to 57,426 tokens. Both batched methods issue the same 22 logical questions. Branching wins on every paper and produces the same final decisions as batching on both models, with a branch/batch time ratio of 0.555 on 3B (0.551--0.563) and 0.565 on 7B (0.560--0.574; seed 917). For 7B, branching saves 3.13~kJ while raising peak allocation by 284~MiB. With early stopping, both implementations make 21 calls on 3B and 19 on 7B with no final disagreements; retention takes 0.649 of recomputation time on 3B (0.533--0.801) and 0.693 on 7B (0.527--0.852). The intervals widen because the location of an early exit now matters.
+
+Answer stability has a boundary. On one 7B paper, the first question scores $-0.125$ in serial, exactly zero in the duplicated batch and $+0.125$ after branching, so batching changes the OR result under the chosen tie rule. Serial and batch classify eight and nine papers correctly; all 3B methods classify seven. Eleven papers cannot support an accuracy ranking. The experiment demonstrates a latency benefit for sharing one resident prefix without competing documents; it does not locate a length threshold between the two workloads, which also differ in kernel, prompt and query depth.
+
+\section{Discussion}\label{sec:discussion}
+
+\textbf{Lessons for semantic query optimizers.} (1)~\emph{Price executions, not only tokens.} For short-circuit queries the useful target is the number and shape of model executions at a given level of reuse; the fitted per-pass coefficient was 9.79~ms on one stack and 37.21~ms on the other. (2)~\emph{Decide when to cache before deciding how to group.} Profile how many rows survive the first predicate and compare wide uncached execution with regrouping survivors. (3)~\emph{Choose the cache budget and batch width together.} On the same GPU reuse lost at 512 slots, and at 8,448 slots it won against an uncached plan issuing identical calls. (4)~\emph{Validate thresholds per stack.} Recalibration changed 114 of 1,024 decisions where numerical drift alone changed four. (5)~\emph{Certify the executed shape.} A quality bound computed at one batch shape does not transfer to dynamic batching.
+
+\textbf{Scope.} Lessons (1)--(3) describe executors in which a cache group maps to its own forward pass. Paged caches with continuous batching and chunked prefill can co-batch cached and uncached requests, which may remove the reversal we observed at 512 slots; lessons (4) and (5) should carry over and may matter more when co-batching varies between runs. Our 512-slot budget is small (6--18~MiB); we did not sweep budgets between 512 and 2,112 slots, where the crossover lies.
+
+\textbf{Threats to validity.} The experiments cover one model family, small models and two hardware stacks with a Python executor rather than a production serving engine; we did not profile host versus device time, and the Windows stack may add launch overhead; DeepSpeed-FastGen~\cite{holmes2024deepspeedfastgen} and PagedAttention~\cite{kwon2023vllm} combine and share work dynamically, and evaluating these plans inside such engines remains future work. Proposition~\ref{prop:packing} applies only to rectangular caches and says nothing about variable-length kernels, trie caches~\cite{zheng2024sglang} or scheduling across users. The pilot's templated labels repeat every eight rows. Seven-shard timings use one or three observations per policy per shard and cannot separate every effect of device load or temperature. Only the 0.5B model enters the routing audit, the CUDA audit reuses the Mac rows, and eleven QASPER papers are too few for accuracy claims. Whole-board NVML energy includes display activity and excludes the host.
+
+\section{Related Work}\label{sec:related}
+
+\textbf{Semantic operators and LLM-powered query processing.} LOTUS~\cite{patel2025lotus} defines semantic operators with optimizations over them, Palimpzest~\cite{liu2025palimpzest} optimizes AI-powered pipelines over cost and quality, Abacus~\cite{russo2026abacus} adds a cost-based optimizer for semantic operator systems, and systems such as Evaporate~\cite{arora2023evaporate}, DocETL~\cite{shankar2025docetl}, CAESURA~\cite{urban2024caesura}, which uses an LLM as a query planner, and ThalamusDB~\cite{jo2024thalamusdb}, which answers natural-language predicates over multimodal data, bring model calls into data processing. These systems choose operators, models or prompts; we hold the prompts fixed and study the physical schedule of calls on an accelerator.
+
+\textbf{Prefix reuse for relational LLM queries.} Liu et al.~\cite{liu2025optimizing} reorder rows and fields to maximize prefix sharing in LLM queries over tables. BatchLLM~\cite{zheng2026batchllm} groups offline batch requests by global shared prefixes instead of relying on LRU. Liu et al.\ report end-to-end gains inside vLLM, and BatchLLM explicitly balances prefix sharing against large token batches, the same trade-off we measure. Our setting adds short-circuit evaluation: predicate survival determines whether retained state is reused and how full later batches are, and recalibration determines which rows survive. We did not run either system as a baseline.
+
+\textbf{LLM serving with KV caching.} vLLM's PagedAttention~\cite{kwon2023vllm}, SGLang's RadixAttention~\cite{zheng2024sglang} and Prompt Cache~\cite{gim2024promptcache} share KV states across requests, while Orca, Sarathi-Serve and DeepSpeed-FastGen~\cite{yu2022orca,agrawal2024sarathi,holmes2024deepspeedfastgen} schedule iterations and chunk prefill. Hydragen~\cite{juravsky2024hydragen} and ChunkAttention~\cite{ye2024chunkattention} share attention computation over a common prefix, the mechanism behind our Branch plan (\S\ref{sec:documents}). Our executor is simpler and rectangular; we analyze when reuse beats recomputation at the query level.
+
+\textbf{Expensive predicates and adaptive ordering.} Ordering expensive predicates by cost and selectivity is classical~\cite{hellerstein1993predicate,kemper1994disjunctive}, as is caching their results~\cite{hellerstein1996caching}, and adaptive filter ordering reacts to observed selectivities~\cite{babu2004adaptive,avnur2000eddies}. Our survival analysis adds a physical dimension: selectivity also determines whether retained state will be reused and how full later batches are. Retain, Repack and Defer are materialization and sharing decisions in the spirit of cooperative scans~\cite{zukowski2007cooperative}; the reversal between many narrow passes and few wide ones echoes the case for vectorized over tuple-at-a-time execution~\cite{boncz2005monetdb}; and fitting device prices resembles calibrating optimizer cost constants, whose errors can outweigh model structure~\cite{leis2015good}.
+
+\textbf{Approximate selection with guarantees.} Proxy-based selection with statistical guarantees, e.g., SUPG~\cite{kang2020supg}, probabilistic predicates~\cite{lu2018probabilistic} and model cascades~\cite{kang2017noscope}, spends cheap scores before expensive ones; LLM cascades~\cite{chen2024frugalgpt,zeighami2025cutcosts} apply the same idea to language models, and batch prompting~\cite{cheng2023batchprompting} packs several inputs into one prompt. LOTUS also offers semantic filters that cascade from a cheap model with accuracy guarantees~\cite{patel2025lotus}, the closest prior work to our selective rewrite, which is a cascade in which the fused prompt is the proxy; unlike SUPG, the probability statement evaluates the final query directly on an independent audit sample and does not allocate a risk budget across stages.
+
+\section{Conclusion}\label{sec:conclusion}
+
+Saving prefill is not the same as saving time. In a rectangular-cache executor on two hardware stacks, the fastest way to run a short-circuit semantic query depended on how many forward passes a reuse schedule forced, on how many rows survived the first predicate and on whether the cache could hold a competitive batch. An exact reuse-distance condition and a longest-first packing rule describe the reuse side of this trade-off; matched controls measure the execution side. Thresholds, schedules and audit bounds each required separate validation on each stack. Optimizers for semantic queries should model the cost of a reuse schedule, the value of the reused prefix and the stability of the decisions it serves as separate quantities.
+
+%% TODO(authors): acknowledgments, funding, and any disclosure of AI-assisted writing required by the ACM/VLDB authorship policy.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{refs}
+
+\end{document}
+\endinput
