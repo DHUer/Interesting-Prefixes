@@ -188,3 +188,50 @@ copies for regenerated files and requires no model or raw dataset. The
 checks cover the new analysis, including recorded source hashes where
 available. They do not regenerate the primary inference measurements.
 Exact textual comparisons may be sensitive to NumPy formatting changes.
+
+## First-predicate survival sweep
+
+Complete the GoEmotions dev and test score chunks on this device first.
+Keep GOEMOTIONS set and use the same 0.5B environment and snapshot.
+SCORES must refer to the native run on this machine.
+
+```bash
+export SCORES=results/emotions-rtx5080
+out=results/survival-rtx5080
+python survival.py --device cuda --out "$out"
+python survival_report.py "$out" "$SCORES" | tee "$out/report.txt"
+```
+
+For Mac use results/emotions-mac as SCORES, results/survival-mac for
+output, and mps with the same optional --local path. Expect two dev files,
+seven test files, choices.json and thirty summary rows. The probe chooses
+one schedule per query before any test timing. Recheck the local choices
+on each device. Compare each plan to the others at the same depth and
+threshold only. Changing a threshold deliberately changes the classifier.
+Run with no concurrent GPU experiments. Rerun the same commands to skip
+completed shards. Use a fresh directory after code or environment changes.
+
+## Test cost predictions on disjoint rows
+
+Keep GOEMOTIONS and SCORES as in the preceding sweep. Set CALIBRATION to
+the device's survival sweep directory. The [committed Mac predictions](transfer_plan.json)
+precede the test run. On a different device, record a new plan before timing.
+The runner persists this in plan.json and compares it when resuming.
+
+```bash
+export CALIBRATION=results/survival-rtx5080
+out=results/transfer-rtx5080
+python cost.py "$CALIBRATION" "$SCORES"
+python transfer.py --device cuda --out "$out"
+python transfer_report.py "$out" "$SCORES" "$CALIBRATION" | tee "$out/report.txt"
+python survival_figure.py "$CALIBRATION"
+```
+
+Expect seven test files with 18 executions each. Look for output changes
+against immediate retention and compute the best fixed total before
+interpreting gains. Hardware prices and timings depend on device and runtime.
+The Mac runner used --device mps, --local with the pinned 0.5B model,
+SCORES=results/emotions-mac, CALIBRATION=results/survival-mac and
+out=results/transfer-mac. The Mac comparison additionally checks the saved
+plan against transfer_plan.json. CPU-only verification uses the recorded
+coefficients with numerical tolerance for the LAPACK implementation.

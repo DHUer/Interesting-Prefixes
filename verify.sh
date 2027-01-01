@@ -15,3 +15,11 @@ python fused_report.py "$tmp/emotions-mac" | diff results/emotions-mac/fused.txt
 python audit_report.py results/audit-mac "$tmp/emotions-mac" | diff results/audit-mac/summary.txt -
 python routing_report.py "$tmp/emotions-mac" | diff results/emotions-mac/routing.txt -
 python model_report.py results/emotions-mac results/emotions-3b-mac
+python -m unittest test_cost
+cp -R results/survival-mac "$tmp/survival-mac"
+cp -R results/transfer-mac "$tmp/transfer-mac"
+python survival_report.py "$tmp/survival-mac" "$tmp/emotions-mac"
+python transfer_report.py "$tmp/transfer-mac" "$tmp/emotions-mac" "$tmp/survival-mac"
+for study in survival-mac transfer-mac; do
+    diff "results/$study/summary.csv" "$tmp/$study/summary.csv"
+done

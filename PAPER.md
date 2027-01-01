@@ -2,7 +2,7 @@
 
 ## Abstract
 
-An optimizer that prices a semantic query by the number of input tokens can prefer an execution that takes longer. We identify two reasons. Reusing a document prefix can force smaller batches, and combining predicates can change which rows qualify. We derive the budget for exact reuse under segment LRU and prove a minimum-group rule for rectangular prefix caches. On 896 GoEmotions comments, the rule reduces time by 15.4% and 10.4% relative to sorted groups of up to eight for Qwen2.5 models of 0.5B and 3B parameters respectively. It processes slightly more padded tokens in both cases. The schedules disagree on one and two outputs respectively. With a single combined prompt the smaller model runs faster but changes 104 outputs. Rechecking uncertain comments reduces this to 13 while saving 18.9% of the six-predicate runtime. On a separate fixed-shape sample we bound disagreement at 1.85% while simultaneously lower-bounding human-label precision and recall. The bounds apply to that audit protocol. We report runtime stability separately.
+An optimizer that minimizes prefill can schedule hundreds of small batches to avoid rereading a handful of documents. We identify two reasons. Reusing a document prefix can force smaller batches, and combining predicates can change which rows qualify. We derive the budget for exact reuse under segment LRU and prove a minimum-group rule for rectangular prefix caches. On 896 GoEmotions comments, the rule reduces time by 15.4% and 10.4% relative to sorted groups of up to eight for Qwen2.5 models of 0.5B and 3B parameters respectively. It processes slightly more padded tokens in both cases. The schedules disagree on one and two outputs respectively. When only 10% of rows require a second predicate, deliberately rereading survivors cuts time by 27.7% on a six-predicate query. A cost model predicts the fastest strategy on five of six new queries, but its device calibration takes nine repetitions to recover. With a single combined prompt the smaller model runs faster but changes 104 outputs. Rechecking uncertain comments reduces this to 13 while saving 18.9% of the six-predicate runtime. On a separate fixed-shape sample we bound disagreement at 1.85% while simultaneously lower-bounding human-label precision and recall. The bounds apply to that audit protocol. We report runtime stability separately.
 
 ## 1. Which work is the optimizer allowed to change?
 
@@ -113,7 +113,61 @@ We replace the 0.5B model with Qwen2.5-3B-Instruct on the same M4 Max, preservin
 
 On the larger model the sorted capacity policy again wins on all seven shards. It reduces total time by 46.4% against sorted uncached and 10.4% against sorted-eight. The latter pair uses identical call counts and 79,046 unpadded tokens each, yet differs on two final decisions. The caching advantage over recomputation grows while the advantage over another cached schedule shrinks. The workloads differ across models, so this comparison cannot isolate the effect of parameter count. The same 512 slots also represent different physical memory budgets (6 MiB at 24 layers versus 9 MiB at 36 layers, both with two 64-dimensional KV heads in FP16).
 
-## 6. When is it worth preserving six separate predicates?
+## 6. When should a plan start retaining prefixes?
+
+The grouping theorem assumes that we want to retain every document from the first predicate onward. But a query that eliminates 90% of its input in one pass has little use for most of those prefixes. There is another cost. If each group has ten rows and only one survives, the next predicate gets one row at a time. The available cache can hold a much larger group of survivors.
+
+### Three execution strategies
+
+**Retain immediately** applies the sorted capacity rule to the input. Each group completes the entire disjunction before releasing its cache. It reads each document only once.
+
+**Repack every stage** sorts the remaining rows by length and runs uncached batches of up to 32 at each predicate. The survivors from different input batches can now share later batches. This strengthens the earlier sorted-32 control, which kept the original batch boundaries through all predicates.
+
+**Defer caching** runs the first predicate in uncached sorted batches of 32. It then repacks the survivors into sorted groups under the 512-slot limit and retains their prefixes until the end. This plan deliberately reads every surviving document twice. With two predicates there is no third use to justify caching. We keep this case as a control for the cost of building a cache with no future hits.
+
+For a group of g rows with independent survival probability s, the probability that the next predicate issues a forward pass is 1 − (1 − s)^g. Conditional on issuing one, its expected batch size is gs divided by this probability. At g = 10 and s = 0.1, about 65% of groups issue that pass, with just 1.54 rows on average. A materialization boundary can remove those underfilled batches. Independence is an illustrative assumption here. Our planner replays the observed joint decisions.
+
+### Controlled survival sweep
+
+We vary the first predicate's threshold over five development percentiles, using the first two or all six predicates in the previously chosen order. A survivor of an OR filter is a negative row that still needs an answer. Changing a threshold changes the query. Timing comparisons hold the query fixed within each cell. We use the same 0.5B model and seven test shards. We randomize the thirty jobs per shard and execute each once. The curves use the observed share sent to the second predicate. Both panels report seconds, with different vertical scales.
+
+![Query time by first-predicate survival and number of predicates](results/survival-mac/survival.svg)
+
+At six predicates, 89 of 896 rows survive the most permissive first test. Deferral executes 98 passes versus 343 for immediate retention. Although padded work rises from 53,579 to 60,821 positions, total time falls from 8.66 to 6.26 seconds. At the opposite endpoint, 796 rows survive. Deferral takes 16.84 seconds versus 15.30 for immediate retention. With only two predicates, repacking every stage is fastest at the two lowest survival levels. Immediate retention is fastest at the other three. These crossings show why the first decision should be when to cache. Packing determines which groups to form once that decision is made.
+
+### Is learning the switch worth the cost?
+
+We first choose the fastest observed plan separately for every query using two development shards. The [selected schedules](results/survival-mac/choices.json) then take 92.63 seconds in total, versus 95.67 for the best fixed policy, deferral. The direct profiling cost is 82.33 seconds, more than 27 times the saving from one complete sweep. This is unattractive for a one-off query.
+
+We instead fit a device cost model using only the two median-threshold queries, both development shards and all three strategies, for twelve observations. The model predicts elapsed time as a nonnegative linear combination of four counts. We fit by enumerating the active subsets of coefficients and solving least squares on each feasible subset. The coefficients fit total runtime and can absorb overlapping kernel costs.
+
+| Quantity | What the replay counts | Fitted price |
+|---|---|---:|
+| Forward passes | Nonempty predicate batches | 9.79 ms per pass |
+| Input positions | Prefix misses, suffixes and padding | 73.51 µs per slot |
+| Cache writes | Newly retained padded prefix slots | 15.55 µs per slot |
+| Cache reads | Padded slots gathered for survivors | 17.31 µs per slot |
+
+The last two counts capture work hidden by input-token accounting. We replay the six remaining development shards using their frozen scores, predict time under each alternative and choose the smallest mean. The model assumes these prices remain useful over the studied range of batch sizes. Extrapolation to larger batches or longer documents needs another test.
+
+### A prospective check on new rows and queries
+
+After analyzing the preceding sweep, we committed the [transfer protocol](TRANSFER_PROTOCOL.md) and [six predictions](transfer_plan.json) before timing any new query. We draw 896 unused test comments without replacement, reverse the learned order, take its first three or five predicates and set the first threshold to the 15th, 45th or 75th development percentile. Each query and plan runs once per shard in randomized order. We include schedule construction and compare the same thresholds across plans. This tests a change in query shape and rows within one corpus. It does not test cross-device transfer.
+
+| Depth | Threshold percentile | Retain (s) | Repack (s) | Defer (s) | Predicted | Fastest |
+|---|---:|---:|---:|---:|---|---|
+| 3 | 15 | 7.15 | 6.31 | 6.01 | Defer | Defer |
+| 3 | 45 | 8.29 | 9.06 | 8.35 | Defer | Retain |
+| 3 | 75 | 9.21 | 11.58 | 10.37 | Retain | Retain |
+| 5 | 15 | 8.86 | 8.00 | 6.74 | Defer | Defer |
+| 5 | 45 | 11.32 | 13.53 | 10.46 | Defer | Defer |
+| 5 | 75 | 12.87 | 18.24 | 13.61 | Retain | Retain |
+
+The selected plans take 53.64 seconds against 55.54 for the best fixed plan, deferral, and 53.57 for the fastest plan per query in hindsight. Resampling seven paired shards 10,000 times and reselecting the best fixed policy on every draw yields a time ratio of 0.966 (95% percentile interval 0.962–0.971). This interval conditions on the six queries and the fitted model. It omits variation in calibration and repeated timings. The selected plans change 12 of 5,376 query-row decisions relative to immediate retention. These threshold sweeps measure work. We evaluate label quality separately.
+
+The predictor ranks five of six cases correctly but underestimates all 18 runtimes, with a mean absolute percentage error of 9.44%. A post hoc rule that defers below 50% estimated survival and retains otherwise chooses exactly the same plans on these six cases. The data support a switch in strategy. They do not establish that a learned model is necessary. At the observed gain of 1.90 seconds per six-query suite, recovering 16.26 seconds of device calibration takes nine repetitions, even before charging score collection or optimizer CPU time. For infrequent workloads the simple rule deserves consideration first.
+
+## 7. When is it worth preserving six separate predicates?
 
 A user who needs only the final Boolean answer could ask all six questions in one prompt. We test this alternative directly. We append a yes/no question asking whether the comment expresses any of the six named emotions. We choose a threshold on development F1 for the disjunction. On the 896 timing rows the single prompt takes 4.50 seconds in an exploratory run. It changes 104 decisions relative to the six-predicate frozen outputs, gaining six true positives but adding 48 false positives. F1 moves from 60.78 to 57.42. A paired percentile bootstrap of 10,000 row resamples gives a difference of −3.36 points (95% interval −6.62 to +0.05). The interval assumes exchangeable comments. We do not infer a clear population F1 loss. The disagreement itself matters when an application promises to preserve existing predicate semantics.
 
@@ -151,9 +205,9 @@ The audit above scores every potential branch at the same shape. A real executor
 
 The selective rewrite sends 376 of 896 rows to the separate predicates. It reduces time by 18.9% despite processing 18.6% more padded tokens. The additional fused prompt costs work on every row. It also removes enough small predicate batches to nearly halve the number of forward passes. Across these implementations the quickest method is the single prompt, which changes 11.6% of reference outputs. The middle policy is useful only when this degree of change is too costly and some disagreement is acceptable. Its observed 1.45% disagreement here is descriptive. Variable batch shapes do not inherit the fixed-shape audit bounds.
 
-## 7. Implications and scope
+## 8. Implications and scope
 
-For a short-circuit query, the useful optimization target is the number and shape of model executions at a given level of reuse. The sufficient condition for full reuse gives the optimizer a region of schedules to search. The grouping theorem then picks a minimum number of initial groups within the rectangular model. It says nothing about variable-length kernels, trie caches, scheduling across users or optimal hardware occupancy. The evidence comes from two sizes of one model family, two tasks and a single unified-memory machine. Only the smaller model was used in the routing audit. A discrete GPU replication must recheck both rankings and decision stability. The fixed-shape audit leaves open the problem of transferring a quality guarantee to dynamic batching. [DeepSpeed-FastGen](https://arxiv.org/abs/2401.08671) combines prompt and generation work dynamically, and [PagedAttention](https://arxiv.org/abs/2309.06180) enables flexible sharing of KV pages. Evaluating the plan inside a serving engine with these capabilities remains future work.
+For a short-circuit query, the useful optimization target is the number and shape of model executions at a given level of reuse. Profile how many rows will survive the first predicate. When few survive, run it widely and regroup before retaining prefixes. When many survive, the additional prefill can outweigh the reduction in forward passes. Once the cache boundary is fixed, the grouping theorem gives a minimum number of initial groups within the rectangular model. It says nothing about variable-length kernels, trie caches, scheduling across users or optimal hardware occupancy. The evidence comes from two sizes of one model family, two tasks and a single unified-memory machine. Only the smaller model was used in the routing audit. A discrete GPU replication must recheck both rankings and decision stability. The fixed-shape audit leaves open the problem of transferring a quality guarantee to dynamic batching. [DeepSpeed-FastGen](https://arxiv.org/abs/2401.08671) combines prompt and generation work dynamically, and [PagedAttention](https://arxiv.org/abs/2309.06180) enables flexible sharing of KV pages. Evaluating the plan inside a serving engine with these capabilities remains future work.
 
 [Replay](results/emotions-mac/packing.csv) · [Timing ranges](results/emotions-mac/batch.txt) · [Seven-shard report](results/emotions-mac/heldout.txt) · [Padding diagnostic](results/emotions-mac/padding.json) · [Replication instructions](CHECKPOINT.md)
 

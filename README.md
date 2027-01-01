@@ -3,6 +3,14 @@
 
 [Paper PDF](PAPER.pdf) · [Manuscript](PAPER.md) · [Replication checkpoint](CHECKPOINT.md) · [Original proposal](abstract.md)
 
+## When should a query start caching?
+
+In the six-predicate experiment, only 89 of 896 comments needed the second predicate at the lowest survival setting. Recomputing their prefixes let us regroup those comments and cut time from 8.66 to 6.26 seconds. At 796 survivors, retaining prefixes from the start was faster.
+
+![Time by first-predicate survival and query depth](results/survival-mac/survival.svg)
+
+The [frozen predictor](TRANSFER_PROTOCOL.md) picked five of six fastest plans on [new rows](results/transfer-mac/summary.csv). The advantage over always deferring was only 3.4%. A simple survival threshold agreed with all six choices in hindsight.
+
 ## When can a query change its prompts?
 
 On the smaller model, one combined prompt changed 104 of 896 test outputs. Sending uncertain rows back to the six predicates cut that to 13 changes and reduced time by 18.9% relative to running all six with short-circuiting. The independent [fixed-shape audit](results/audit-mac/summary.txt) passed its [predeclared criteria](ROUTING_PROTOCOL.md). Its risk bounds apply to a different, fixed-shape protocol from the [timed query](results/emotions-mac/routing.txt).
