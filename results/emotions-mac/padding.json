@@ -1,0 +1,24 @@
+{
+  "code": "b68d52b40609460dfcfe1d912fd59b5671470bb884f32db58c7e89e7473b5078",
+  "count": 192,
+  "median_error": 0.0,
+  "maximum_error": 0.03125,
+  "tests": {
+    "left_original": {
+      "nonfinite": 123,
+      "max_error": 0.03125
+    },
+    "left_newline": {
+      "nonfinite": 1,
+      "max_error": 0.03125
+    },
+    "anchor_original": {
+      "nonfinite": 0,
+      "max_error": 0.03125
+    },
+    "anchor_newline": {
+      "nonfinite": 0,
+      "max_error": 0.03125
+    }
+  }
+}

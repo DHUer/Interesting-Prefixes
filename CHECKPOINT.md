@@ -64,3 +64,55 @@ The script leaves the ratio blank when the trial records differ after removing
 elapsed time. Inspect scores.json and grid.json before interpreting these rows.
 
 The runner also writes distance.csv. Compare its breakpoints across devices only when predicate decisions match.
+
+## GoEmotions and batched execution
+
+Use the same environment and a fresh directory. Run from the repository root.
+
+```bash
+set -euo pipefail
+export GOEMOTIONS=../goemotions
+mkdir -p "$GOEMOTIONS"
+for split in dev test; do
+    curl -fLsS "https://raw.githubusercontent.com/google-research/google-research/master/goemotions/data/$split.tsv" -o "$GOEMOTIONS/$split.tsv"
+done
+out=results/emotions-rtx5080
+python emotions.py --device cuda --out "$out"
+python packing.py "$out" | tee "$out/packing.txt"
+python test_schedule.py
+python batch.py --device cuda --out "$out"
+python batch_report.py "$out" | tee "$out/batch.txt"
+```
+
+For Mac substitute mps and results/emotions-mac. For offline use supply
+`--local /path/to/model` to emotions.py and batch.py. Both scripts must use
+the same model. Hash checks enforce the dataset versions. Repeating these
+commands skips finished chunks and trials. Start a fresh directory for any
+changes to code or dependencies. Keep other GPU work idle while timing.
+
+Expect 16 score chunks, 128 rows in packing.csv and 18 timed trials. Compare
+calibrated thresholds, predicate order, calls and changed IDs before comparing
+speed. Each device calibrates on its own dev scores. JSON records use row
+indices and numeric outcomes. Keep downloaded comments outside Git. The
+padded batch budget covers only retained prefixes between predicate calls.
+Transient model activations, selected copies and output tensors are extra.
+
+Run `python verify_padding.py --device cuda --out "$out"` with the same
+snapshot arguments and data environment after the score chunks are complete.
+It compares 192 margins to unpadded inference and intentionally exercises
+four padding variants. Nonfinite counts in the diagnostic controls are
+recorded separately. Any nonfinite production margin fails the run.
+
+The separate seven-shard comparison covers test positions 128–1023. Run
+after batch.py with other accelerator work idle. This control uses one pass
+per shard in randomized policy order. Only positions 0–127 serve as warmup.
+
+```bash
+python heldout.py --device cuda --out "$out"
+python heldout_report.py "$out" | tee "$out/heldout.txt"
+```
+
+Expect seven shard files and four summary lines. The script checks that
+the observed calls follow short-circuit order and that prefill matches
+the expected document and suffix lengths. Check disagreement counts
+before comparing performance across plans or devices.

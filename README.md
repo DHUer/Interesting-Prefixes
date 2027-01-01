@@ -3,6 +3,12 @@
 
 Experimental draft · December 2026 · [Replication checkpoint](CHECKPOINT.md) · [Original proposal](abstract.md)
 
+## Why minimizing prefill is insufficient
+
+On six semantic predicates over GoEmotions, caching four comments at a time was slower than recomputing with batches of 32. Filling a 512-slot prefix cache in decreasing length order reversed the result. Across seven additional shards, the capacity rule took 14.25 seconds versus 16.85 for sorted cached groups of up to eight. The policies disagreed on one of 896 rows.
+
+Read the [grouping proof and experiments](PAPER.md), [timings](results/emotions-mac/heldout.txt) and [numerical checks](results/emotions-mac/padding.json). The query achieved 60.95% F1 on the full frozen test sample. The following pilot isolates reuse on synthetic reviews.
+
 ## Question and method
 
 Can a semantic query processor reduce inference work without changing which
