@@ -1,0 +1,9 @@
+# Transfer test for the schedule cost model
+
+This follow-up was designed after inspecting the two- and six-predicate survival sweep. We have not timed the new queries or scored the new test comments. We freeze the predictions in [transfer_plan.json](transfer_plan.json) before starting this test.
+
+Use the same 0.5B model, corpus, prompts and M4 Max. Fit nonnegative coefficients for forward passes, padded input, retained prefix writes and cache reads using the twelve measured development executions at the median threshold. Estimate the four quantities on development shards 2–7 with frozen margins. Coefficients have units of seconds per pass or per token slot. The model uses no test scores. The new queries reverse the learned order, take its first three or five predicates and set the leading threshold at the 15th, 45th or 75th development percentile. These are controlled changes to physical work. They do not optimize classification accuracy.
+
+Draw 896 rows without replacement from the GoEmotions test rows excluded from the original 1,024, using seed 936. Randomize execution order within each of seven shards. Time all three policies once per shard and query. Compare the chosen policies to the best single policy over the six equally weighted queries, summing seconds. Report the number of fastest choices, output disagreements versus immediate retention, the best policy per query in hindsight and the cost of calibration. Count ties as ties. Report total time savings even if negative. Use paired shard resampling with replacement, 10,000 draws and seed 937, recomputing the best fixed policy on each draw. The contrast excludes calibration and selection overhead. Report how many repetitions would recover the measured device calibration time if the estimated gain were sustained.
+
+This is a local prospective protocol. These data cannot validate transfer across corpora, devices, model families or arbitrary semantic queries.

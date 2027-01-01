@@ -1,0 +1,12 @@
+{
+  "6-50": "defer",
+  "2-10": "defer",
+  "6-10": "defer",
+  "2-30": "repack",
+  "2-90": "retain",
+  "6-70": "retain",
+  "6-90": "defer",
+  "6-30": "defer",
+  "2-50": "repack",
+  "2-70": "repack"
+}
