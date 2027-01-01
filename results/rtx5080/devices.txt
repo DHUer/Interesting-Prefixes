@@ -1,0 +1,64 @@
+results\emotions-mac order (2, 1, 3, 5, 0, 4) cuts [1.703125 0.984375 0.984375 2.59375  2.703125 1.9375  ] selected 328
+sorted32 seconds 20.8413 sorted/plan 0.6838 CI [0.674  0.6933] sorted wins 7
+sorted8 seconds 16.8488 sorted/plan 0.8458 CI [0.8359 0.8602] sorted wins 7
+contiguous seconds 16.9663 sorted/plan 0.8399 CI [0.8123 0.8671] sorted wins 7
+sorted seconds 14.2507 sorted/plan 1.0 CI [1. 1.] sorted wins 0
+results\emotions-rtx5080 order (2, 1, 3, 0, 4, 5) cuts [1.3125   1.       0.171875 2.6875   2.703125 1.9375  ] selected 440
+sorted32 seconds 7.4798 sorted/plan 2.6367 CI [2.5054 2.7582] sorted wins 0
+sorted8 seconds 29.1192 sorted/plan 0.6773 CI [0.6532 0.698 ] sorted wins 7
+contiguous seconds 25.4637 sorted/plan 0.7745 CI [0.7444 0.8038] sorted wins 7
+sorted seconds 19.7221 sorted/plan 1.0 CI [1. 1.] sorted wins 0
+Mac scores Mac cuts selected 328 different vs Mac 0 vs CUDA 114
+Mac scores CUDA cuts selected 440 different vs Mac 112 vs CUDA 4
+CUDA scores Mac cuts selected 328 different vs Mac 4 vs CUDA 114
+CUDA scores CUDA cuts selected 440 different vs Mac 114 vs CUDA 0
+label 0 dev F1 at Mac and CUDA cuts on each device
+Mac [0.45070423 0.44186047]
+CUDA [0.45070423 0.453125  ]
+label 1 dev F1 at Mac and CUDA cuts on each device
+Mac [0.40740741 0.38993711]
+CUDA [0.40243902 0.40740741]
+label 2 dev F1 at Mac and CUDA cuts on each device
+Mac [0.19318182 0.18882466]
+CUDA [0.18696884 0.18882466]
+label 3 dev F1 at Mac and CUDA cuts on each device
+Mac [0.51111111 0.49704142]
+CUDA [0.49162011 0.50887574]
+label 4 dev F1 at Mac and CUDA cuts on each device
+Mac [0.25531915 0.25531915]
+CUDA [0.25806452 0.25806452]
+label 5 dev F1 at Mac and CUDA cuts on each device
+Mac [0.56756757 0.56756757]
+CUDA [0.56756757 0.56756757]
+results\emotions-3b-mac order (2, 1, 3, 5, 0, 4) cuts [ -9.5       1.5625  -13.5625    6.40625   0.375   -11.34375] selected 430
+sorted32 seconds 96.3095 sorted/plan 0.5359 CI [0.5181 0.5543] sorted wins 7
+sorted8 seconds 57.6161 sorted/plan 0.8959 CI [0.8782 0.9179] sorted wins 7
+contiguous seconds 59.9083 sorted/plan 0.8616 CI [0.8499 0.8734] sorted wins 7
+sorted seconds 51.6166 sorted/plan 1.0 CI [1. 1.] sorted wins 0
+results\emotions-3b-rtx5080 order (2, 1, 3, 5, 0, 4) cuts [ -9.5625    1.4375  -13.53125   6.4375    0.5625  -11.40625] selected 429
+sorted32 seconds 17.2302 sorted/plan 1.8357 CI [1.7415 1.934 ] sorted wins 0
+sorted8 seconds 43.2883 sorted/plan 0.7307 CI [0.6821 0.8128] sorted wins 6
+contiguous seconds 40.4968 sorted/plan 0.781 CI [0.7549 0.8122] sorted wins 7
+sorted seconds 31.6296 sorted/plan 1.0 CI [1. 1.] sorted wins 0
+Mac scores Mac cuts selected 430 different vs Mac 0 vs CUDA 3
+Mac scores CUDA cuts selected 430 different vs Mac 2 vs CUDA 1
+CUDA scores Mac cuts selected 430 different vs Mac 4 vs CUDA 1
+CUDA scores CUDA cuts selected 429 different vs Mac 3 vs CUDA 0
+label 0 dev F1 at Mac and CUDA cuts on each device
+Mac [0.55       0.54545455]
+CUDA [0.53941909 0.54545455]
+label 1 dev F1 at Mac and CUDA cuts on each device
+Mac [0.70149254 0.70149254]
+CUDA [0.69172932 0.70149254]
+label 2 dev F1 at Mac and CUDA cuts on each device
+Mac [0.23170732 0.22810591]
+CUDA [0.23123732 0.23123732]
+label 3 dev F1 at Mac and CUDA cuts on each device
+Mac [0.79069767 0.78125   ]
+CUDA [0.79069767 0.79069767]
+label 4 dev F1 at Mac and CUDA cuts on each device
+Mac [0.19047619 0.17307692]
+CUDA [0.18691589 0.19047619]
+label 5 dev F1 at Mac and CUDA cuts on each device
+Mac [0.58333333 0.57731959]
+CUDA [0.56842105 0.58333333]

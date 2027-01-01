@@ -1,0 +1,17 @@
+{
+  "device": "cuda",
+  "hardware": "NVIDIA GeForce RTX 5080",
+  "os": "Windows",
+  "release": "11",
+  "python": "3.12.4+meta",
+  "torch": "2.11.0+cu128",
+  "cuda": "12.8",
+  "transformers": "4.57.3",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "dtype": "float16",
+  "source": {
+    "run.py": "69eab11f660f2fda67030ac8da44f9a0317d10f272d66eb371651461f25de137",
+    "runtime.py": "65a2c2ae7f196355edf19d17eefbb43a7618a5862a6fd14e6be1dabc4b951eeb"
+  }
+}

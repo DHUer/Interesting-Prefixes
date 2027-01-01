@@ -1,0 +1,10 @@
+TP predicted true F1 267 429 325 0.7082228116710876
+{'original': (0, 1, 2, 3, 4, 5), 'calls': (2, 1, 3, 5, 0, 4), 'tokens': (2, 1, 3, 5, 0, 4), 'oracle': (2, 1, 3, 0, 5, 4)} cuts [ -9.5625    1.4375  -13.53125   6.4375    0.5625  -11.40625] max length 66
+fixed1 {'calls': 4050, 'prefill': 89956, 'misses': 1024, 'rounds': 4050, 'padded': 89956}
+fixed4 {'calls': 4050, 'prefill': 89956, 'misses': 1024, 'rounds': 1516, 'padded': 98920}
+fixed8 {'calls': 4050, 'prefill': 89956, 'misses': 1024, 'rounds': 768, 'padded': 102104}
+fixed16 {'calls': 4050, 'prefill': 109212, 'misses': 1485, 'rounds': 384, 'padded': 141259}
+fixed32 {'calls': 4050, 'prefill': 214563, 'misses': 4050, 'rounds': 192, 'padded': 272888}
+sorted16 {'calls': 4050, 'prefill': 135080, 'misses': 1942, 'rounds': 384, 'padded': 141276}
+contiguous {'calls': 4050, 'prefill': 89956, 'misses': 1024, 'rounds': 510, 'padded': 103499}
+bestfit {'calls': 4050, 'prefill': 89956, 'misses': 1024, 'rounds': 492, 'padded': 90504}

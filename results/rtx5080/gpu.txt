@@ -1,0 +1,4 @@
+name, driver_version, memory.total [MiB], power.limit [W], pcie.link.gen.max, pcie.link.width.max
+NVIDIA GeForce RTX 5080, 595.95, 16303 MiB, 360.00 W, 5, 16
+AMD Ryzen Threadripper PRO 7975WX 32-Cores, 127.36 GiB usable RAM
+Windows 11, WDDM, display attached

@@ -1,0 +1,10 @@
+results\emotions-rtx5080 order (2, 1, 3, 0, 4, 5) full F1 0.5986928104575163
+contiguous sum 25.464 sorted ratio 0.7745 sorted wins 7
+sorted sum 19.722 sorted ratio 1.0 sorted wins 0
+sorted32 sum 7.48 sorted ratio 2.6367 sorted wins 0
+sorted8 sum 29.119 sorted ratio 0.6773 sorted wins 7
+results\emotions-3b-rtx5080 order (2, 1, 3, 5, 0, 4) full F1 0.7082228116710876
+contiguous sum 40.497 sorted ratio 0.781 sorted wins 7
+sorted sum 31.63 sorted ratio 1.0 sorted wins 0
+sorted32 sum 17.23 sorted ratio 1.8357 sorted wins 0
+sorted8 sum 43.288 sorted ratio 0.7307 sorted wins 6

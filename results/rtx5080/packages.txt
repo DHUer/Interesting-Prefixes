@@ -1,0 +1,8 @@
+numpy==2.5.2
+torch==2.11.0+cu128
+transformers==4.57.3
+tokenizers==0.22.2
+safetensors==0.8.0
+huggingface-hub==0.36.2
+nvidia-ml-py==13.620.70
+typst==0.15.2

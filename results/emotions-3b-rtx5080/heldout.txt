@@ -1,0 +1,4 @@
+sorted32 total seconds 17.23 calls rounds prefill padded [  3569    168 189259 205848] disagreements with frozen 2 F1 0.7073 sorted relative time min median max [1.6644 1.8422 2.0274] disagreements with sorted 2
+sorted8 total seconds 43.288 calls rounds prefill padded [ 3573   678 79106 80008] disagreements with frozen 3 F1 0.7053 sorted relative time min median max [0.666  0.6948 1.0174] disagreements with sorted 5
+contiguous total seconds 40.497 calls rounds prefill padded [ 3574   602 79118 89995] disagreements with frozen 1 F1 0.7084 sorted relative time min median max [0.74   0.7615 0.8559] disagreements with sorted 5
+sorted total seconds 31.63 calls rounds prefill padded [ 3560   468 78950 80207] disagreements with frozen 4 F1 0.7052 sorted relative time min median max [1. 1. 1.] disagreements with sorted 0
