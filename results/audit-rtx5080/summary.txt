@@ -1,0 +1,7 @@
+Stable row scores True repeated draws 54 routed 991
+policy TP FP FN disagreements precision recall
+reference 496 401 208 0 0.5529542920847269 0.7045454545454546
+fused 431 347 273 247 0.5539845758354756 0.6122159090909091
+guard 494 395 210 10 0.5556805399325084 0.7017045454545454
+Lower precision, lower recall, upper disagreement 0.5194967151441017 0.6633853661158027 0.00934548645108424
+All criteria passed True

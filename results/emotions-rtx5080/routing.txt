@@ -1,0 +1,6 @@
+reference sum of medians 14.5765 shard medians [2.114 2.054 2.093 2.076 2.071 2.095 2.074]
+routed calls rounds padded [  896  3490   463 79367] disagreements 0 precision recall F1 0.5236842105263158 0.6958041958041958 0.5975975975975976
+guard sum of medians 7.5622 shard medians [1.086 1.09  1.107 1.125 0.969 1.103 1.082]
+routed calls rounds padded [  378  2136   235 96230] disagreements 7 precision recall F1 0.5277044854881267 0.6993006993006993 0.6015037593984962
+fused sum of medians 1.1445 shard medians [0.163 0.164 0.165 0.166 0.161 0.162 0.163]
+routed calls rounds padded [    0   896    28 65376] disagreements 86 precision recall F1 0.5297619047619048 0.6223776223776224 0.572347266881029

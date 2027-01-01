@@ -1,0 +1,5 @@
+dev threshold -0.46875 seconds 1.15
+Fused vs frozen 86 of 896 outputs differ
+fused TP FP FN F1 178 158 108 0.572347266881029
+frozen TP FP FN F1 199 181 87 0.5975975975975976
+Fused minus frozen F1 (paired 95% percentile interval) -0.02525033071656857 [-0.05236881  0.00121541]

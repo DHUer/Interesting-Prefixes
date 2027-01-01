@@ -12,6 +12,7 @@ Mac scores Mac cuts selected 328 different vs Mac 0 vs CUDA 114
 Mac scores CUDA cuts selected 440 different vs Mac 112 vs CUDA 4
 CUDA scores Mac cuts selected 328 different vs Mac 4 vs CUDA 114
 CUDA scores CUDA cuts selected 440 different vs Mac 114 vs CUDA 0
+CUDA scores with only approval cut changed from Mac to CUDA 441 different vs CUDA scores at Mac cuts 113 vs all CUDA cuts 1
 label 0 dev F1 at Mac and CUDA cuts on each device
 Mac [0.45070423 0.44186047]
 CUDA [0.45070423 0.453125  ]
@@ -44,6 +45,7 @@ Mac scores Mac cuts selected 430 different vs Mac 0 vs CUDA 3
 Mac scores CUDA cuts selected 430 different vs Mac 2 vs CUDA 1
 CUDA scores Mac cuts selected 430 different vs Mac 4 vs CUDA 1
 CUDA scores CUDA cuts selected 429 different vs Mac 3 vs CUDA 0
+CUDA scores with only approval cut changed from Mac to CUDA 429 different vs CUDA scores at Mac cuts 1 vs all CUDA cuts 0
 label 0 dev F1 at Mac and CUDA cuts on each device
 Mac [0.55       0.54545455]
 CUDA [0.53941909 0.54545455]

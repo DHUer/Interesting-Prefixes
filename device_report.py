@@ -46,6 +46,12 @@ def main():
                 y = (margin >= cuts).any(1)
                 print(device, "scores", origin, "cuts", "selected", sum(y),
                       "different vs Mac", sum(y != a[4]), "vs CUDA", sum(y != b[4]))
+        swapped = a[3].copy()
+        swapped[2] = b[3][2]
+        y = (b[2][1] >= swapped).any(1)
+        print("CUDA scores with only approval cut changed from Mac to CUDA", sum(y),
+              "different vs CUDA scores at Mac cuts", sum(y != (b[2][1] >= a[3]).any(1)),
+              "vs all CUDA cuts", sum(y != b[4]))
         # Distinguish two close dev optima from score instability across the corpus.
         for label in range(6):
             print("label", label, "dev F1 at Mac and CUDA cuts on each device")

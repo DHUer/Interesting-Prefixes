@@ -1,0 +1,20 @@
+document-3b-rtx5080 tokens 1493 4963.0 17299 positives 7
+serial ms 15200.38 board J 4078.27 peak MiB 6731.2 tokens 114426 calls 22 correct 7 different vs serial 0
+batch ms 13785.11 board J 3768.88 peak MiB 7551.6 tokens 114426 calls 22 correct 7 different vs serial 0
+branch ms 7644.98 board J 2061.05 peak MiB 7722.5 tokens 57426 calls 22 correct 7 different vs serial 0
+stop ms 12252.68 board J 3323.19 peak MiB 6732.8 tokens 97111 calls 21 correct 7 different vs serial 0
+retain ms 7949.97 board J 2079.76 peak MiB 6731.2 tokens 57410 calls 21 correct 7 different vs serial 0
+branch / batch 0.5546 [0.5507 0.5627] wins 11 disagreements 0
+branch / serial 0.5029 [0.5021 0.5036] wins 11 disagreements 0
+retain / stop 0.6488 [0.5331 0.8013] wins 11 disagreements 0
+branch / retain 0.9616 [0.922  0.9851] wins 10 disagreements 0
+document-7b-rtx5080 tokens 1493 4963.0 17299 positives 7
+serial ms 28323.05 board J 7927.01 peak MiB 6585.4 tokens 114426 calls 22 correct 8 different vs serial 0
+batch ms 25332.39 board J 7128.14 peak MiB 7853.5 tokens 114426 calls 22 correct 9 different vs serial 1
+branch ms 14320.43 board J 4002.29 peak MiB 8137.6 tokens 57426 calls 22 correct 9 different vs serial 1
+stop ms 20976.46 board J 5886.42 peak MiB 6585.4 tokens 86830 calls 19 correct 8 different vs serial 0
+retain ms 14541.18 board J 4017.77 peak MiB 6585.4 tokens 57371 calls 19 correct 8 different vs serial 0
+branch / batch 0.5653 [0.5601 0.5736] wins 11 disagreements 0
+branch / serial 0.5056 [0.5043 0.5066] wins 11 disagreements 1
+retain / stop 0.6932 [0.5268 0.8521] wins 10 disagreements 0
+branch / retain 0.9848 [0.9623 0.9971] wins 8 disagreements 1

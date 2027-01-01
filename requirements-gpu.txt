@@ -1,0 +1,4 @@
+-r requirements.txt
+accelerate==1.16.0
+bitsandbytes==0.51.0
+nvidia-ml-py==13.620.70

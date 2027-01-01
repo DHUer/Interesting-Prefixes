@@ -1,0 +1,198 @@
+{
+  "key": "1911.07555",
+  "questions": [
+    "c598028815066089cc1e131b96d6966d2610467a",
+    "307e8ab37b67202fe22aedd9a98d9d06aaa169c5"
+  ],
+  "truth": [
+    true,
+    true
+  ],
+  "length": 2590,
+  "suffixes": [
+    18,
+    25
+  ],
+  "runs": [
+    {
+      "plan": "stop",
+      "rep": 0,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 5223,
+      "ms": 597.6985,
+      "joules": 171.357,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "serial",
+      "rep": 0,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 5223,
+      "ms": 598.1549,
+      "joules": 171.659,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "batch",
+      "rep": 0,
+      "margins": [
+        -12.640625,
+        -9.484375
+      ],
+      "tokens": 5223,
+      "ms": 531.192,
+      "joules": 149.415,
+      "peak_bytes": 6671057920
+    },
+    {
+      "plan": "retain",
+      "rep": 0,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 2633,
+      "ms": 331.5486,
+      "joules": 82.437,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "branch",
+      "rep": 0,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 2633,
+      "ms": 300.4021,
+      "joules": 76.352,
+      "peak_bytes": 6511966720
+    },
+    {
+      "plan": "batch",
+      "rep": 1,
+      "margins": [
+        -12.640625,
+        -9.484375
+      ],
+      "tokens": 5223,
+      "ms": 531.8259,
+      "joules": 172.256,
+      "peak_bytes": 6671057920
+    },
+    {
+      "plan": "branch",
+      "rep": 1,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 2633,
+      "ms": 300.7384,
+      "joules": 85.636,
+      "peak_bytes": 6511966720
+    },
+    {
+      "plan": "stop",
+      "rep": 1,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 5223,
+      "ms": 599.0422,
+      "joules": 171.697,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "retain",
+      "rep": 1,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 2633,
+      "ms": 335.95,
+      "joules": 84.906,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "serial",
+      "rep": 1,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 5223,
+      "ms": 598.1913,
+      "joules": 164.367,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "batch",
+      "rep": 2,
+      "margins": [
+        -12.640625,
+        -9.484375
+      ],
+      "tokens": 5223,
+      "ms": 532.8104,
+      "joules": 143.988,
+      "peak_bytes": 6671057920
+    },
+    {
+      "plan": "stop",
+      "rep": 2,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 5223,
+      "ms": 597.1365,
+      "joules": 168.035,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "serial",
+      "rep": 2,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 5223,
+      "ms": 596.98,
+      "joules": 167.193,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "retain",
+      "rep": 2,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 2633,
+      "ms": 332.7733,
+      "joules": 104.174,
+      "peak_bytes": 6428419072
+    },
+    {
+      "plan": "branch",
+      "rep": 2,
+      "margins": [
+        -12.578125,
+        -9.40625
+      ],
+      "tokens": 2633,
+      "ms": 299.4283,
+      "joules": 85.135,
+      "peak_bytes": 6511966720
+    }
+  ]
+}
